@@ -111,7 +111,11 @@ RUN set -eux; \
         -e 's|;daemonize\s*=\s*yes|daemonize = no|g' \
         -e 's|pid =.*|pid = /nhsla/etc/php-fpm.pid|' \
         -e 's|;log_level = notice|log_level = warning|g' \
+        -e 's|;log_limit = .*|log_limit = 65536|' \
         /etc/php/${PHP_VERSION}/fpm/php-fpm.conf; \
+    # Lines longer than log_limit are split, which breaks JSON log lines and
+    # stack traces. Fail the build if the default line has moved.
+    grep -qx 'log_limit = 65536' /etc/php/${PHP_VERSION}/fpm/php-fpm.conf; \
     \
     # Symlink config files to /nhsla/etc/
     rm -f /etc/php/${PHP_VERSION}/fpm/php.ini \
