@@ -1,7 +1,13 @@
 #!/command/with-contenv bash
 
 if [ "$ROLE" == "CRON" ] || [ "$ROLE" == "WORKER" ] || [ "$ROLE" == "MONOLITHIC" ]; then
-   exec /usr/local/bin/supercronic -overlapping -split-logs /nhsla/cron 1>/dev/stdout
+   # -passthrough-logs: write each job's output as-is. Without it every line
+   #   is rewrapped as `time=… level=info msg="…" job.command=…`, so JSON log
+   #   lines from scheduled commands (artisan schedule:run, Moodle cron) stop
+   #   being JSON for the cluster's log collector.
+   # -quiet: drop supercronic's own per-run "starting"/"job succeeded" lines;
+   #   warnings and failed jobs are still logged, as JSON (-json).
+   exec /usr/local/bin/supercronic -overlapping -split-logs -passthrough-logs -quiet -json /nhsla/cron 1>/dev/stdout
 else
   # Not a cron/worker role; park so s6 doesn't restart-loop this longrun.
   exec sleep infinity
