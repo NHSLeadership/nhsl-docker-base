@@ -24,6 +24,10 @@ php_fastcgi @nhsla_moodle_exists {$NHSLA_PHP_UPSTREAM:127.0.0.1:9000} {
 	# (Caddy/…) is not supported". Its nginx branch only needs SCRIPT_NAME,
 	# which Caddy sends, so identify as nginx-compatible.
 	env SERVER_SOFTWARE "Caddy (nginx-compatible)"
+	# Moodle sends "Cache-Control: ... no-transform" on pages and pluginfile
+	# responses, and Caddy's encode won't compress those (openresty did). Drop
+	# the token here: a top-level header directive runs too late for encode.
+	header_down Cache-Control "(?i)^\s*no-transform\s*,?\s*|\s*,\s*no-transform\b" ""
 	import /etc/caddy/php.d/*.caddy
 }
 
