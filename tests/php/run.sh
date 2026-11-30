@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Runs tests/php/security.sh against the PHP-FPM image under test behind each
-# way we serve it: nhsl-caddy with the image's own settings, nhsl-caddy for
-# Moodle with the charts' cgi.fix_pathinfo=1 override, and OpenResty with the
-# Moodle and Laravel site.confs from our charts.
+# Runs tests/php/security.sh and tests/php/logging.sh against the PHP-FPM
+# image under test behind each way we serve it: nhsl-caddy with the image's
+# own settings, nhsl-caddy for Moodle with the charts' cgi.fix_pathinfo=1
+# override, and OpenResty with the Moodle and Laravel site.confs from our
+# charts.
 #
 #   PHPFPM_IMAGE=nhsl-ubuntu-phpv2:8.4-test ./tests/php/run.sh
 #
@@ -27,6 +28,7 @@ stack() { # name "compose -f args" [VAR=value...]   (the VARs are for compose an
   env "$@" $c down -v --remove-orphans >/dev/null 2>&1
   if env "$@" $c up -d --quiet-pull >/dev/null 2>&1; then
     env "$@" COMPOSE="$c" ./tests/php/security.sh || { status=1; env "$@" $c logs --tail 50; }
+    env "$@" COMPOSE="$c" ./tests/php/logging.sh || status=1
   else
     echo "FAIL could not start $name"; env "$@" $c logs --tail 50; status=1
   fi
