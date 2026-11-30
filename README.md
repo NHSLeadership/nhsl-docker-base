@@ -1,78 +1,134 @@
-# Base Docker Images
+# NHSLA base images
 
-> Clean and functional base images providing PHP versions 8.2 to 8.5 and OpenResty web server.
->
-> By NHS Leadership Academy
+Base container images for NHS Leadership Academy's PHP applications on
+Kubernetes. Each site runs as one pod with two containers: a web server in
+front, and PHP-FPM behind it on `127.0.0.1:9000`. The two share the app's code
+through an `/app-shared` volume. Cron and queue workers run as a separate
+deployment of the PHP-FPM image.
 
-This repository provides two images; one containing [PHP-FPM](https://www.php.net/manual/en/install.fpm.php) (able to run either as a fastcgi server or cron/worker via [supercronic](https://github.com/aptible/supercronic)) and another running [Openresty](https://openresty.org/en/). They are customised to the NHS Leadership Academy's various needs and include "nice to haves" such as Prometheus exporters, service management, and sane configuration for running inside a Kubernetes environment.
+## Images
 
-## Rationale
+| Image | Source | Tags | Docs |
+|---|---|---|---|
+| `ghcr.io/nhsleadership/nhsl-ubuntu-phpv2` | [`phpfpm/`](phpfpm/) | `8.2-master`, `8.3-master`, `8.4-master`, `8.5-master` | [below](#php-fpm) |
+| `ghcr.io/nhsleadership/nhsl-caddy` | [`caddy/`](caddy/) | `<caddy version>` (e.g. `2.11.9`, pin this), `master`, `latest` | [caddy/README.md](caddy/README.md) |
+| `ghcr.io/nhsleadership/nhsl-ubuntu-openresty` | [`openresty/`](openresty/) | `latest`, `master` | **Deprecated**: see [below](#openresty-deprecated) |
 
-We use Kubernetes to make the most of our infrastructure. The majority of our applications are built on PHP and so it made sense to create base images providing a standard build to run our applications from. In keeping with Kubernetes best practice we moved to an architecture running PHP-FPM in a separate container to the Openresty web server within the same pod. Worker (or cron) is deployed separately.
+All images are built for `linux/amd64` and `linux/arm64`, published to GitHub's
+container registry, and rebuilt every Monday to pick up security fixes. CI
+generates an SBOM and runs a Grype scan for each build, with results in the
+repository's Security tab.
 
-This README will assume Kubernetes for context and so may make references to Kubernetes terminology such as jobs, pods etc.
+## OpenResty (deprecated)
 
-## Availability
+`nhsl-ubuntu-openresty` is deprecated. **Use `nhsl-caddy` for new sites, and
+move existing ones over** with [caddy/MIGRATING.md](caddy/MIGRATING.md).
 
-Images are currently built and pushed to GitHub's container registry. Available tags are:
+Until the remaining charts have moved, the OpenResty image is still rebuilt
+weekly for security fixes, but it gets no new features or configuration
+changes. It will be removed once nothing uses it.
 
-- `ghcr.io/nhsleadership/nhsl-ubuntu-openresty:latest`
-- `ghcr.io/nhsleadership/nhsl-ubuntu-phpv2:8.2-master`
-- `ghcr.io/nhsleadership/nhsl-ubuntu-phpv2:8.3-master`
-- `ghcr.io/nhsleadership/nhsl-ubuntu-phpv2:8.4-master`
-- `ghcr.io/nhsleadership/nhsl-ubuntu-phpv2:8.5-master`
-- `ghcr.io/nhsleadership/nhsl-caddy:<caddy version>` (e.g. `2.11.9`), `:master`, `:latest`
+The OpenResty image runs on port 8080, with Lua Prometheus metrics on 9145. Its
+config lives at `/usr/local/openresty/nginx/conf/nginx.conf` and
+`/usr/local/openresty/nginx/conf/site.conf`; charts override `site.conf` with a
+ConfigMap.
 
-## Caddy
+## Common to all images
 
-`caddy/` builds `nhsl-caddy`, a replacement for the OpenResty image. It's built `FROM scratch` and contains only the static Caddy binary from the official image, plus our config. Shared configuration (error pages, path blocking, security.txt, headers, logging, metrics) is baked in. Each site chooses a profile (`laravel`, `wordpress`, `moodle` or `moodle5`) with `NHSLA_PROFILE`, and can mount small `*.caddy` additions. See [caddy/README.md](caddy/README.md) for the image, and [caddy/MIGRATING.md](caddy/MIGRATING.md) for moving a chart over from OpenResty.
+- They run as the `nhsla` user, uid/gid `1000`, and need no extra capabilities.
+- They're built for a read-only root filesystem. Mount writable volumes
+  (emptyDirs in Kubernetes) where each image needs them:
+  - PHP-FPM: `/nhsla/etc`, `/run`, `/tmp` and `/app-shared`
+  - Caddy: `/tmp` and `/app-shared` (see [caddy/README.md](caddy/README.md#running-in-kubernetes))
 
-## Assumptions
+  Nothing can be installed or changed in a running container, so debug
+  problems locally or through logs and metrics, not by editing production pods.
 
-- These images have been built to run as the `nhsla` user with uid/gid `1000`.
-- These images assume they are running with a read-only root filesystem.
-- Writable volumes should be mounted at **/nhsla/etc**, **/run**, and **/tmp** otherwise the containers will fail to start. We use Kubernetes emptyDir volumes for this.
+## PHP-FPM
 
-## Cron
+An Ubuntu image with PHP-FPM from the [Ondřej Surý PPA](https://launchpad.net/~ondrej/+archive/ubuntu/php),
+[s6-overlay](https://github.com/just-containers/s6-overlay) as init,
+[supercronic](https://github.com/aptible/supercronic) for cron, and
+[`php-fpm_exporter`](https://github.com/sysdiglabs/php-fpm_exporter) for
+metrics.
 
-By default the PHP-FPM container runs in FPM mode. If you need to run cron jobs you should add a second container deployment, using the PHP-FPM container with the `ROLE` environment variable set to `CRON` or `WORKER`.
+### Roles
 
-We utilise [Supercronic](https://github.com/aptible/supercronic) to provide Cron functionality in our image. It provides a modern Cron binary that can run as a non-root user and provides more rich logging capability.
+The `ROLE` environment variable chooses what the container runs:
 
-Your crontab file should be stored at `/nhsla/cron` in the image with a structure such as:
+| `ROLE` | Runs |
+|---|---|
+| unset (default) | PHP-FPM |
+| `CRON` or `WORKER` | supercronic only, using the crontab at `/nhsla/cron` |
+| `MONOLITHIC` | PHP-FPM and supercronic |
 
-`* * * * * /usr/bin/echo "This is a test cron."`
+The crontab must be owned by `nhsla`, because jobs run as that user:
 
-The file should be owned by the `nhsla` user as this is what cron runs as.
+```
+* * * * * /usr/bin/php /app-shared/artisan schedule:run
+```
 
-## Configuration overrides
+Job output is passed through to stdout as-is, so JSON log lines stay JSON.
 
-We ship a basic configuration for both PHP-FPM and Openresty which should work for most situations however there is a need to override these occasionally.
+### Environment variables
 
-We no longer use a long list of runtime variables to do this - instead we simply overwrite the configuration using Kubernetes ConfigMaps which also allows us to work around the readOnlyRootFilesystem easily whilst keeping application specific configurations in their relevant Git repositories.
+| Variable | Description | Default |
+|---|---|---|
+| `AWS_HOST_ENVIRONMENT` | If set, the app is copied from `/app` to `/app-shared` on startup, for the web server container to read | |
+| `ENVIRONMENT` | Unless this is `production`, `display_errors` is turned on | |
+| `MAIL_HOST` | SMTP relay host for ssmtp | `outbound.kube-mail` |
+| `MAIL_PORT` | SMTP relay port | `25` |
+| `MAIL_ROOT` | ssmtp `root` address | `devops@nhsx.uk` |
+| `REDIS_SESSIONS` | If set to any value, PHP sessions are stored in Redis | |
+| `REDIS_HOST` | Redis `host[:port]` for sessions. Port defaults to `6379` | `redis:6379` |
+| `ROLE` | See [Roles](#roles) | |
 
-You may wish to override the following configuration files with ConfigMaps or a layered image build:
+### Ports
 
-**Openresty:**
-Openresty config (Nginx compatible): `/usr/local/openresty/nginx/conf/nginx.conf`
-Openresty default site: `/user/local/openresty/nginx/conf/site.conf`
+| Port | Listens on | Use |
+|---|---|---|
+| 9000 | `127.0.0.1` | PHP-FPM (FastCGI), for the web server in the same pod |
+| 9001 | `127.0.0.1` | PHP-FPM status and ping, on its own listener so it answers when the pool is full |
+| 9253 | all interfaces | `php-fpm_exporter` Prometheus metrics |
 
-**PHP-FPM**:
-php.ini: `/nhsla/etc/php.ini`
-www pool: `/nhsla/etc/www.conf`
-additional configuration files may be added into `/etc/php/fpm/conf.d/*.ini`
+### Configuration
 
-If you replace `php.ini` or `www.conf` wholesale, keep their security settings: `cgi.fix_pathinfo=0` in `php.ini`, and `security.limit_extensions = .php` in `www.conf`, which stops php-fpm running anything that isn't a `.php` file (for example an uploaded image containing PHP). Prefer a `conf.d` drop-in for `php.ini` changes. Moodle behind Caddy needs `cgi.fix_pathinfo=1`, which its charts set in a drop-in (see [caddy/MIGRATING.md](caddy/MIGRATING.md)); that's only safe with `limit_extensions` in place. `tests/php/run.sh` checks these settings behind Caddy and OpenResty.
+The defaults should suit most sites. To change them, mount a ConfigMap or build
+a layered image. Don't use environment variables for this.
 
-**PHP CLI** (cron, wp-cli, artisan, etc.):
-The CLI uses Ubuntu's stock `/etc/php/cli/php.ini`, plus `/etc/php/cli/conf.d/99-nhsla-cli.ini` (from `/nhsla/setup/php-cli.ini`), which sets `variables_order = "EGPCS"` so `$_ENV` is populated as it is under PHP-FPM.
-additional configuration files may be added into `/etc/php/cli/conf.d/*.ini`
+| File | Purpose |
+|---|---|
+| `/nhsla/etc/php.ini` | FPM `php.ini` (copied from `/nhsla/setup/` on startup) |
+| `/nhsla/etc/www.conf` | FPM pool |
+| `/etc/php/fpm/conf.d/*.ini` | Extra FPM ini files. Prefer these to replacing `php.ini` |
+| `/etc/php/cli/conf.d/*.ini` | Extra CLI ini files (cron, wp-cli, artisan) |
 
-## Scaling PHP-FPM
+The CLI uses Ubuntu's stock `php.ini` plus `99-nhsla-cli.ini`, which sets
+`variables_order = "EGPCS"` so `$_ENV` is filled in as it is under FPM.
 
-These images are designed to scale **horizontally**: the OpenResty and PHP-FPM containers run together in a Pod, and you add capacity by increasing the replica count (typically via an HPA), not by growing the number of workers inside a Pod.
+If you replace `php.ini` or `www.conf` wholesale, keep these settings:
+- `cgi.fix_pathinfo=0` in `php.ini`
+- `security.limit_extensions = .php` in `www.conf`, so php-fpm never runs a
+  file that isn't `.php` (an uploaded image containing PHP, for example)
+- `pm.status_listen = 127.0.0.1:9001` in `www.conf`, which metrics and
+  `php-fpm-healthcheck` rely on
 
-Because of this, the PHP-FPM pool defaults (in `www.conf`) use a **static** process manager:
+Moodle behind Caddy needs `cgi.fix_pathinfo=1`, which its charts set in a
+drop-in (see [caddy/MIGRATING.md](caddy/MIGRATING.md)). That is only safe with
+`limit_extensions` in place. `tests/php/run.sh` checks these settings.
+
+### Startup scripts
+
+On boot, s6-overlay (`ENTRYPOINT ["/init"]`) runs the scripts in
+`/etc/cont-init.d` in order, then starts the services. `01-` and `02-` are
+ours. Add your own from `03-` up, and check `ROLE` if a script should only run
+in some containers.
+
+### Scaling
+
+Scale **horizontally**: add pods (usually with an HPA) rather than workers per
+pod. So the pool uses a static process manager, which gives each pod a fixed,
+predictable footprint:
 
 ```
 pm = static
@@ -81,106 +137,56 @@ pm.max_requests = 1000        # recycle each worker to bound memory leaks
 request_terminate_timeout = 60s
 ```
 
-`pm = static` gives each Pod a predictable, fixed memory and CPU footprint, which is exactly what Kubernetes resource requests/limits and the HPA need to reason about. Elasticity comes from replicas, so a fixed per-Pod concurrency is the point.
+**`pm.max_children` must match the container's memory limit.** At worst, each
+worker uses up to `memory_limit` (default `128M`), so 10 workers can use about
+1.3 GB, plus OPcache and base overhead. Idle workers use tens of MB, but heavy
+requests (Moodle, image processing) can reach the limit. As a rule of thumb:
 
-### Sizing `pm.max_children`
+```
+pm.max_children ≈ (memory limit − OPcache − base) / realistic peak worker RSS
+```
 
-`max_children` is a **memory bet** and must be kept in sync with the PHP container's memory limit:
+If a chart changes the PHP container's memory limit, override `www.conf` to
+change `max_children` to match. Less memory with the same `max_children` risks
+OOM kills under load. More memory without raising it is wasted. Laravel,
+WordPress and Moodle have very different footprints, so treat `10` as a
+cautious starting point.
 
-- Worst case memory ≈ `pm.max_children × memory_limit` (default `128M`) plus the OPcache shared segment and base overhead. With the defaults that is roughly `10 × 128M ≈ 1.3 GB` of request memory at peak.
-- Idle workers are far smaller (tens of MB), but heavy requests (e.g. Moodle, image processing) can approach the `memory_limit` ceiling.
-- Rule of thumb: `pm.max_children ≈ (memory limit − OPcache − base) / realistic peak worker RSS`.
+**Don't scale on CPU alone.** A pool whose workers are all waiting on a
+database or API can be full, with requests queuing, while CPU is idle. Scale on
+pool saturation from `php-fpm_exporter` (active processes, listen queue
+length), or on request latency.
 
-**If you change the PHP container's resource limits (e.g. in an upstream Helm chart), tune `pm.max_children` to match**, by overriding `www.conf`. Giving a Pod less memory without lowering `max_children` risks OOM kills under load; giving it more memory without raising `max_children` leaves that headroom unused. Different applications (Laravel, WordPress, Moodle) have very different footprints, so treat the default of `10` as a conservative starting point, not a universal value.
+### PHP extensions
 
-### Scaling signal for the HPA
+All supported versions install the same packages (see `phpfpm/php8*.txt`):
 
-A static, I/O-bound pool can have **all workers busy waiting on a database or upstream API while CPU looks idle** — so a CPU-based HPA may fail to scale out even though requests are queuing behind a full pool. These images already run [`php-fpm_exporter`](https://github.com/sysdiglabs/php-fpm_exporter) (metrics on port `9253`), scraping the pool's `/status` page. Status is served on a dedicated listener (`pm.status_listen = 127.0.0.1:9001`) so metrics and `php-fpm-healthcheck` keep responding when every worker is busy; if you override `www.conf`, keep that line. Prefer scaling on pool saturation — **active processes / listen queue length** — or on request latency, rather than raw CPU.
+`apcu`, `bcmath`, `cli`, `common`, `curl`, `fpm`, `gd`, `imagick`, `intl`,
+`ldap`, `mbstring`, `memcached`, `mysql`, `opcache`, `pgsql`, `redis`, `soap`,
+`sqlite3`, `tidy`, `xml`, `zip`
 
-## Environment Variables
+`common` provides `calendar`, `ctype`, `exif`, `ffi`, `fileinfo`, `ftp`,
+`gettext`, `iconv`, `pdo`, `phar`, `posix`, `sockets` and others; `xml`
+provides `dom`, `simplexml`, `xmlreader`, `xmlwriter` and `xsl`; `mysql`
+provides `mysqli` and `pdo_mysql`.
 
-|Variable      |Description      |Default      |
-| ---- | ---- | ---- |
-|AWS_HOST_ENVIRONMENT |If exists, then application data will be copied from /app into /app-shared | |
-|ENVIRONMENT |Name of environment container is deployed to. Mainly used to configure PHP logging | |
-| MAIL_HOST | Set the SMTP mail host for the system's SSMTP mail relay service | outbound.kube-mail |
-| MAIL_PORT | Set the SMTP mail port for the system's SSMTP mail relay service | 25 |
-| REDIS_SESSIONS | Tells PHP FPM to use Redis for a session store. | false |
-| REDIS_HOST | Combined with above. Sets the redis hostname and port | redis:6379 |
-| ROLE | Set to CRON or WORKER on the PHP-FPM container to swap the php-fpm service for supercronic. Place cron files in /nhsla/cron |  |
-| SITE_NAME | A name for the site. Used as the site name in the OpenResty config |  |
+In PHP 8.5, OPcache is part of PHP itself and always enabled, so there's no
+`php8.5-opcache` package.
 
-## Ports
+## Building and testing
 
-The following ports are listening by default. Because of the unprivileged nature of this container all ports must be above 1024.
+```bash
+make help
+```
 
-| Port     | Service              | Use                                              |
-| -------- | -------------------- | ------------------------------------------------ |
-| 8080/tcp | Openresty            | Openresty main web service port                  |
-| 9145/tcp | nginx-lua-prometheus | Prometheus compatible Openresty metrics exporter |
-| 9253/tcp | php-fpm_exporter     | Prometheus compatible metrics exporter           |
+| Target | What it does |
+|---|---|
+| `make build-php82` … `build-php85` | Build a PHP-FPM image |
+| `make build-caddy` | Build the Caddy image |
+| `make build-all` | Build the Caddy and all PHP-FPM images |
+| `make test-caddy` | Run Caddy with PHP-FPM on port 8080 and smoke-test it |
+| `make test-php82` … `test-php85` | Run a PHP-FPM image behind OpenResty on port 8080 |
 
-
-
-## PHP Modules
-
-
-
-| Module / PHP Version | 7.2   | 7.3   | 7.4   | 8.0   | 8.1   | 8.2   | 8.3   | 8.4   | 8.5   |
-| -------------------- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- |
-| apcu                 | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| apcu-bc              | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| bcmath               | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| calendar             | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| ctype                | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| curl                 | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| dom                  | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| exif                 | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| ftp                  | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| gd                   | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| gettext              | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| iconv                | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| imagick              | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| intl                 | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| json                 | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| ldap                 | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| mbstring             | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| memcached            | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| mysql                | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| mysqli               | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| opcache              | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️*   | 
-| pdo                  | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| pgsql                | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| phar                 | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| posix                | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| redis                | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| soap                 | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| sockets              | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| sqlite3              | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| tidy                 | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| xml                  | ❌    | ❌    | ❌    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-| xmlreader            | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| xsl                  | ✔️    | ✔️    | ✔️    | ❌    | ❌    | ❌    | ❌    | ❌    | ❌    |
-| zip                  | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    | ✔️    |
-
-
-
-> *opcache is compiled into the PHP 8.5 core, so it is present and enabled by default without a separate `php8.5-opcache` package (which no longer exists upstream).
-
-## Running commands on startup
-
-Each container uses [s6-overlay](https://github.com/just-containers/s6-overlay) as its init system; the image `ENTRYPOINT` is `/init`. On boot it runs the scripts in `/etc/cont-init.d` in order, then starts the long-running services (php-fpm/openresty, the metrics exporter, and supercronic as appropriate).
-
-If the `AWS_HOST_ENVIRONMENT` environment variable exists we assume the two images are running inside a Kubernetes Pod together and application code is copied from `/app` into a shared emptyDir volume at `/app-shared`.
-
-Scripts should be placed into `/etc/cont-init.d` in the format `03-script.sh`. 01 and 02 are used for initial setup. You may use the ROLE environment variable to limit scripts to run on different containers.
-
-## A note on ReadOnlyRootFileSystem
-
-These images were created with a [read only root filesystem](https://kubernetes.io/docs/concepts/policy/pod-security-policy/) in mind, hence the inclusion of three emptyDir volumes in the examples in this repository.
-
-This means that the only writable directories in the container are /nhsla/run, /tmp, and /app-shared. This means that packages cannot be installed in a running container and scope for troubleshooting issues or changing things directly in a Production system is severely limited. Instead the stack should be run locally or other tools such as our logging stack should be consulted.
-
-## Non-root use
-
-These images also run as the `nhsla` user with a UID/GID of 1000. This means that running services have no access to system directories and have a severely restricted permissions list. This generally shouldn't be an issue but your application may need special attention or slightly rearchitecting to work under these restricted permissions.
+Set `REPO` to prefix the image name and `TAG` to change the tag (default
+`dev`). CI also runs `tests/php/run.sh` for every PHP version behind both Caddy
+and OpenResty, and doesn't publish an image unless it passes.

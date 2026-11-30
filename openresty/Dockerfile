@@ -1,5 +1,10 @@
+# DEPRECATED: use nhsl-caddy (../caddy) instead. See ../caddy/MIGRATING.md.
+# Rebuilt weekly for security fixes only until the remaining charts have moved.
 FROM ubuntu:noble
-LABEL maintainer="devops@nhsx.uk"
+LABEL maintainer="devops@nhsx.uk" \
+      org.opencontainers.image.title="nhsl-ubuntu-openresty" \
+      org.opencontainers.image.description="DEPRECATED: use ghcr.io/nhsleadership/nhsl-caddy. Security rebuilds only." \
+      org.opencontainers.image.source="https://github.com/NHSLeadership/nhsl-docker-base"
 
 ENV S6_OVERLAY_VERSION=3.2.3.0 \
     S6_KEEP_ENV=1 \

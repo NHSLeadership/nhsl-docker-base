@@ -1,9 +1,15 @@
-name: Build Openresty Image
+# DEPRECATED: nhsl-ubuntu-openresty is replaced by nhsl-caddy (build-caddy.yml).
+# This keeps the weekly rebuild for security fixes until the remaining charts
+# have moved (caddy/MIGRATING.md); delete it along with openresty/ after that.
+name: Build OpenResty Image (deprecated)
 
 on:
   push:
     branches:
       - master
+    paths:
+      - openresty/**
+      - .github/workflows/build-openresty.yml
   schedule:
     - cron: "0 5 * * 1"
   workflow_dispatch:
@@ -50,6 +56,10 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.ORG }}/${{ env.IMAGE_NAME }}
+          # Overrides the repo description, so GHCR shows the deprecation
+          labels: |
+            org.opencontainers.image.title=nhsl-ubuntu-openresty
+            org.opencontainers.image.description=DEPRECATED: use ghcr.io/nhsleadership/nhsl-caddy. Security rebuilds only.
 
       # Build single-arch and load into local Docker for scanning
       - name: Build for scanning
