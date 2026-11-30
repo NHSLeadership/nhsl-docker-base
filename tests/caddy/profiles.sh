@@ -47,6 +47,9 @@ M5=$A/moodle5/public
 mk $M5/index.php "$dump"; mk $M5/r.php "$dump"; mk $M5/theme/styles.php "$dump"; mk $M5/lib/javascript.php "$dump"
 mk $M5/pluginfile.php '<?php header("Content-Type: application/pdf"); header("Content-Disposition: attachment; filename=\"report.pdf\""); header("X-Accel-Redirect: /dataroot/filedir/ab/cdef"); '
 mk $D/filedir/ab/cdef 'PDFBYTES'
+# Moodle's pages send Cache-Control with no-transform (lib/weblib.php)
+page='<?php header("Content-Type: text/html; charset=utf-8"); header("Cache-Control: " . ($_GET["cc"] ?? "private, pre-check=0, post-check=0, max-age=0, no-transform")); echo str_repeat("<p>Moodle page</p>\n", 200);'
+mk $M/page.php "$page"; mk $M5/page.php "$page"
 
 # --- php-fpm
 cat > $T/fpm.conf <<EOF
@@ -183,6 +186,12 @@ check "readme_moodle.txt blocked"        404 /local/x/readme_moodle.txt
 check "admin/tool/behat blocked"         404 /admin/tool/behat/index.php
 check "X-NHSLA-OSS header"               200 / -- '^x-nhsla-oss: moodle'
 check "SERVER_SOFTWARE says nginx"        200 / -- 'SERVER_SOFTWARE=.*nginx'
+# Moodle sends no-transform, which stops encode; the profile strips it
+check "page gzipped despite no-transform" 200 /page.php -H 'Accept-Encoding: gzip' -- '^content-encoding: gzip'
+check "no-transform stripped (end)"   200 /page.php -- '^cache-control: private, pre-check=0, post-check=0, max-age=0[[:space:]]*$'
+check "no-transform stripped (start)" 200 '/page.php?cc=no-transform,%20private' -- '^cache-control: private[[:space:]]*$'
+check "no-transform stripped (middle)" 200 '/page.php?cc=private,%20no-transform,%20max-age=0' -- '^cache-control: private, max-age=0[[:space:]]*$'
+check "zstd despite no-transform"     200 /page.php -H 'Accept-Encoding: zstd' -- '^content-encoding: zstd'
 stop
 
 # ---------------- moodle 5.x
@@ -200,6 +209,12 @@ mk $M5/missingfile.php '<?php header("Content-Type: application/pdf"); header("C
 check "X-Accel missing file -> HTML 404" 404 /missingfile.php -- '404 Page Not Found'
 check "/dataroot not reachable directly" 200 /dataroot/filedir/ab/cdef -- 'SCRIPT_NAME=/r.php'
 check "security headers"                 200 / -- '^x-frame-options: SAMEORIGIN'
+# Moodle sends no-transform, which stops encode; the profile strips it (5.x)
+check "page gzipped despite no-transform (5.x)" 200 /page.php -H 'Accept-Encoding: gzip' -- '^content-encoding: gzip'
+check "no-transform stripped (end) (5.x)"   200 /page.php -- '^cache-control: private, pre-check=0, post-check=0, max-age=0[[:space:]]*$'
+check "no-transform stripped (start) (5.x)" 200 '/page.php?cc=no-transform,%20private' -- '^cache-control: private[[:space:]]*$'
+check "no-transform stripped (middle) (5.x)" 200 '/page.php?cc=private,%20no-transform,%20max-age=0' -- '^cache-control: private, max-age=0[[:space:]]*$'
+check "zstd despite no-transform (5.x)"     200 /page.php -H 'Accept-Encoding: zstd' -- '^content-encoding: zstd'
 stop
 
 # ---------------- shutdown: keeps serving for NHSLA_SHUTDOWN_DELAY after SIGTERM
