@@ -10,7 +10,7 @@ deployment of the PHP-FPM image.
 
 | Image | Source | Tags | Docs |
 |---|---|---|---|
-| `ghcr.io/nhsleadership/nhsl-ubuntu-phpv2` | [`phpfpm/`](phpfpm/) | `8.2-master`, `8.3-master`, `8.4-master`, `8.5-master` | [below](#php-fpm) |
+| `ghcr.io/nhsleadership/nhsl-ubuntu-phpv2` | [`phpfpm/`](phpfpm/) | `8.3-master`, `8.4-master`, `8.5-master` | [below](#php-fpm) |
 | `ghcr.io/nhsleadership/nhsl-caddy` | [`caddy/`](caddy/) | `<caddy version>` (e.g. `2.11.9`, pin this), `master`, `latest` | [caddy/README.md](caddy/README.md) |
 | `ghcr.io/nhsleadership/nhsl-ubuntu-openresty` | [`openresty/`](openresty/) | `latest`, `master` | **Deprecated**: see [below](#openresty-deprecated) |
 
@@ -184,11 +184,11 @@ make help
 
 | Target | What it does |
 |---|---|
-| `make build-php82` … `build-php85` | Build a PHP-FPM image |
+| `make build-php83` … `build-php85` | Build a PHP-FPM image |
 | `make build-caddy` | Build the Caddy image |
 | `make build-all` | Build the Caddy and all PHP-FPM images |
 | `make test-caddy` | Run Caddy with PHP-FPM on port 8080 and smoke-test it |
-| `make test-php82` … `test-php85` | Run a PHP-FPM image behind OpenResty on port 8080 |
+| `make test-php83` … `test-php85` | Run a PHP-FPM image behind OpenResty on port 8080 |
 
 Set `REPO` to prefix the image name and `TAG` to change the tag (default
 `dev`). CI also runs `tests/php/run.sh` for every PHP version behind both Caddy

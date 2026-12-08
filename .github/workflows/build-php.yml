@@ -61,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php_version: ['8.2', '8.3', '8.4', '8.5']
+        php_version: ['8.3', '8.4', '8.5']
 
     steps:
       - name: Checkout repository
@@ -121,7 +121,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php_version: ['8.2', '8.3', '8.4', '8.5']
+        php_version: ['8.3', '8.4', '8.5']
         platform: [linux/amd64, linux/arm64]
         include:
           - platform: linux/amd64
@@ -252,7 +252,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php_version: ['8.2', '8.3', '8.4', '8.5']
+        php_version: ['8.3', '8.4', '8.5']
 
     steps:
       - name: Download digests for PHP ${{ matrix.php_version }}
@@ -295,7 +295,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php_version: ['8.2', '8.3', '8.4', '8.5']
+        php_version: ['8.3', '8.4', '8.5']
 
     steps:
       - name: Login to GHCR
