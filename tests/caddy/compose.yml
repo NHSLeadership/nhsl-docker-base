@@ -32,7 +32,7 @@ services:
       - fpm-run:/run
       - fpm-tmp:/tmp
       - fpm-nhsla:/nhsla/etc
-      # What charts must set for Caddy (see caddy/MIGRATING.md)
+      # What the moodle charts set for Caddy (see README: cgi.fix_pathinfo)
       - ./php-caddy.ini:/etc/php/${PHP_VERSION:-8.4}/fpm/conf.d/99-caddy.ini:ro
 
 volumes:

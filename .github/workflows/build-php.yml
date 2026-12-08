@@ -55,8 +55,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Run each PHP version, on each architecture, behind nhsl-caddy and OpenResty
-  # (with our charts' site.confs) and check PATH_INFO handling, that uploaded
+  # Run each PHP version, on each architecture, behind nhsl-caddy (Laravel and
+  # Moodle profiles) and check PATH_INFO handling, that uploaded
   # files can never run as PHP, logging, cron, metrics and mail. Nothing is
   # published unless this passes.
   test:

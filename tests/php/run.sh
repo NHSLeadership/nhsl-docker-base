@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Runs tests/php/security.sh and tests/php/logging.sh against the PHP-FPM
 # image under test behind each way we serve it: nhsl-caddy with the image's
-# own settings, nhsl-caddy for Moodle with the charts' cgi.fix_pathinfo=1
-# override, and OpenResty with the Moodle and Laravel site.confs from our
-# charts. Then runs tests/php/image.sh against the image on its own (with a
+# own settings, and nhsl-caddy for Moodle with the charts' cgi.fix_pathinfo=1
+# override. Then runs tests/php/image.sh against the image on its own (with a
 # mail relay), again with an app service at the legacy s6-rc.d/user path, and
 # tests/php/cron.sh against it in the CRON role.
 #
@@ -44,12 +43,6 @@ stack "nhsl-caddy, laravel profile, image settings" \
 stack "nhsl-caddy, moodle profile, charts' cgi.fix_pathinfo=1 override" \
   "-f tests/php/compose.caddy.yml -f tests/php/compose.caddy-moodle.yml" \
   EXPECT_FIX_PATHINFO=1 SLASH_ARGS=script
-stack "OpenResty, Moodle site.conf, image settings" \
-  "-f tests/php/compose.openresty.yml" \
-  SITE_CONF=./openresty-moodle.conf EXPECT_FIX_PATHINFO=0 SLASH_ARGS=script
-stack "OpenResty, Laravel site.conf, image settings" \
-  "-f tests/php/compose.openresty.yml" \
-  SITE_CONF=../shared-app-openresty.conf EXPECT_FIX_PATHINFO=0 SLASH_ARGS=front
 
 # The image on its own: ownership, metrics, ini settings and mail
 c="$DOCKER compose -f tests/php/compose.image.yml"

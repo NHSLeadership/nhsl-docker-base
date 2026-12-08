@@ -11,7 +11,7 @@ ARCH ?= $(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
 PLATFORM := linux/$(ARCH)
 EXPORTER := phpfpm/rootfs/usr/local/bin/php-fpm_exporter
 
-.PHONY: help build-all build-caddy test-caddy build-openresty clean \
+.PHONY: help build-all build-caddy test-caddy clean \
 	build-php83 build-php84 build-php85 test-php83 test-php84 test-php85
 
 help:
@@ -28,7 +28,6 @@ help:
 	@echo "Commands:"
 	@echo "    build-all		Builds the Caddy and all PHP images with the same tag"
 	@echo "    build-caddy		Builds the NHSLA Caddy image"
-	@echo "    build-openresty	Builds the NHSLA OpenResty image (DEPRECATED: use Caddy)"
 	@echo "    build-php83		Builds a PHP 8.3 image, with php-fpm_exporter (needs Go)"
 	@echo "    build-php84		Builds a PHP 8.4 image, with php-fpm_exporter (needs Go)"
 	@echo "    build-php85		Builds a PHP 8.5 image, with php-fpm_exporter (needs Go)"
@@ -47,10 +46,6 @@ build-caddy:
 test-caddy:
 	$(DOCKER) compose -f tests/caddy/compose.yml up -d --build
 	./tests/caddy/smoke.sh; status=$$?; $(DOCKER) compose -f tests/caddy/compose.yml down -v; exit $$status
-
-# DEPRECATED: OpenResty is replaced by Caddy (see caddy/MIGRATING.md).
-build-openresty:
-	$(DOCKER) build --platform $(PLATFORM) $(DOCKER_BUILD_FLAGS) -t $(REPO)nhsl-ubuntu-openresty:$(TAG) -f ./openresty/Dockerfile ./openresty/
 
 # php-fpm_exporter, built the same way as in CI
 .build/php-fpm_exporter-%: scripts/build-php-fpm-exporter.sh

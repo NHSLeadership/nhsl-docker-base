@@ -12,7 +12,6 @@ deployment of the PHP-FPM image.
 |---|---|---|---|
 | `ghcr.io/nhsleadership/nhsl-ubuntu-phpv2` | [`phpfpm/`](phpfpm/) | `8.3-master`, `8.4-master`, `8.5-master`; dated builds such as `8.4-20261208` | [below](#php-fpm) |
 | `ghcr.io/nhsleadership/nhsl-caddy` | [`caddy/`](caddy/) | `<caddy version>` (e.g. `2.11.9`, pin this), `master`, `latest`; dated builds such as `2.11.9-20261208` | [caddy/README.md](caddy/README.md) |
-| `ghcr.io/nhsleadership/nhsl-ubuntu-openresty` | [`openresty/`](openresty/) | `latest`, `master` | **Deprecated**: see [below](#openresty-deprecated) |
 
 All images are built for `linux/amd64` and `linux/arm64` and published to
 GitHub's container registry. The PHP-FPM images are rebuilt from scratch every
@@ -47,20 +46,6 @@ repository's workflows:
 gh attestation verify oci://ghcr.io/nhsleadership/nhsl-ubuntu-phpv2:8.4-master -R NHSLeadership/nhsl-docker-base
 docker buildx imagetools inspect ghcr.io/nhsleadership/nhsl-ubuntu-phpv2:8.4-master --format '{{ json .SBOM }}'
 ```
-
-## OpenResty (deprecated)
-
-`nhsl-ubuntu-openresty` is deprecated. **Use `nhsl-caddy` for new sites, and
-move existing ones over** with [caddy/MIGRATING.md](caddy/MIGRATING.md).
-
-Until the remaining charts have moved, the OpenResty image is still rebuilt
-weekly for security fixes, but it gets no new features or configuration
-changes. It will be removed once nothing uses it.
-
-The OpenResty image runs on port 8080, with Lua Prometheus metrics on 9145. Its
-config lives at `/usr/local/openresty/nginx/conf/nginx.conf` and
-`/usr/local/openresty/nginx/conf/site.conf`; charts override `site.conf` with a
-ConfigMap.
 
 ## Common to all images
 
@@ -143,9 +128,12 @@ If you replace `php.ini` or `www.conf` wholesale, keep these settings:
 - `pm.status_listen = 127.0.0.1:9001` in `www.conf`, which metrics and
   `php-fpm-healthcheck` rely on
 
-Moodle behind Caddy needs `cgi.fix_pathinfo=1`, which its charts set in a
-drop-in (see [caddy/MIGRATING.md](caddy/MIGRATING.md)). That is only safe with
-`limit_extensions` in place. `tests/php/run.sh` checks these settings.
+Moodle behind Caddy needs `cgi.fix_pathinfo=1` for URLs with a path after
+`.php` (`theme/styles.php/…`, `pluginfile.php/…`), which php-fpm otherwise
+refuses with a 403. The moodle charts set it in a drop-in mounted at
+`/etc/php/<version>/fpm/conf.d/` (a file anywhere else is ignored). Other apps
+only need it if they use such URLs. That is only safe with `limit_extensions`
+in place. `tests/php/run.sh` checks these settings.
 
 Other defaults in `php.ini` worth knowing:
 
@@ -268,7 +256,7 @@ Set `REPO` to prefix the image name and `TAG` to change the tag (default
 make DOCKER=podman HOST_PORT=18080 test-php84
 ```
 
-`tests/php/run.sh` runs the image behind both Caddy and OpenResty and checks
+`tests/php/run.sh` runs the image behind Caddy (Laravel and Moodle profiles) and checks
 PATH_INFO handling, that uploads can't run as PHP, logging, file ownership,
 metrics, `php.ini` settings, mail and cron. CI runs it for every PHP version on
 amd64 and arm64, and doesn't publish an image unless it passes.
