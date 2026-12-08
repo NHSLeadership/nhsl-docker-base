@@ -1,27 +1,37 @@
 #!/command/with-contenv bash
 
 #####
-# Email relay configuration
+# Email relay: msmtp is /usr/sbin/sendmail and relays everything, without
+# authentication or TLS, to the cluster's mail relay.
 #####
-if [ -z "$MAIL_HOST" ]; then
-         export MAIL_HOST=outbound.kube-mail
-fi
+MAIL_HOST=${MAIL_HOST:-outbound.kube-mail}
+MAIL_PORT=${MAIL_PORT:-25}
+MAIL_ROOT=${MAIL_ROOT:-devops@nhsx.uk}
 
-if [ -z "$MAIL_PORT" ]; then
-    export MAIL_PORT=25
-fi
+cat > /nhsla/etc/msmtprc <<EOF
+# Written by /etc/cont-init.d/02-setup.sh from MAIL_HOST, MAIL_PORT and MAIL_ROOT
+defaults
+syslog off
+aliases /nhsla/etc/msmtp-aliases
 
-if [ -z "$MAIL_ROOT" ]; then
-    export MAIL_ROOT=devops@nhsx.uk
-fi
+account default
+host $MAIL_HOST
+port $MAIL_PORT
+auth off
+tls off
+# The envelope sender is -f or the message's From: header (/usr/sbin/sendmail
+# is a wrapper, /usr/local/sbin/sendmail). This is only used when there's neither.
+from $MAIL_ROOT
+allow_from_override on
+set_from_header auto
+EOF
 
-echo "mailhub=$MAIL_HOST:$MAIL_PORT" >> /nhsla/etc/ssmtp.conf
-echo "root=$MAIL_ROOT" >> /nhsla/etc/ssmtp.conf
-echo "FromLineOverride=YES" >> /nhsla/etc/ssmtp.conf
+# Mail to a bare local name (root, nhsla, www-data…) goes to MAIL_ROOT
+echo "default: $MAIL_ROOT" > /nhsla/etc/msmtp-aliases
 #####
 
 #####
-# Email relay configuration
+# Redis sessions
 #####
 if [ -n "$REDIS_SESSIONS" ]; then
     if [ -z "$REDIS_HOST" ]; then

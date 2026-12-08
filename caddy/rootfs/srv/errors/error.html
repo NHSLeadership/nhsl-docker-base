@@ -1,6 +1,6 @@
 {{- /* Rendered by Caddy's templates directive in handle_errors (nhsl-caddy image).
        One page for every status code.
-       Text matches nhsl-docker-base openresty/rootfs/usr/local/openresty/nginx/html/{403,404,500,502,504}.html.
+       Text matches the error pages of the OpenResty image this replaced.
        The CSS is only the NHS.UK frontend rules this markup uses (about 9 KB of the
        original 207 KB), minified. If you add elements or classes, add their CSS too. */ -}}
 {{- $code := placeholder "http.error.status_code" | toString -}}

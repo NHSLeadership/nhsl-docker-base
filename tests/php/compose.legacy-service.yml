@@ -1,0 +1,8 @@
+# Layered on compose.image.yml: a service added the old way, through the
+# legacy /etc/s6-overlay/s6-rc.d/user bundle, as some of our apps' images do.
+# It must still start, with everything else, on a read-only root.
+services:
+  phpfpm:
+    volumes:
+      - ./legacy-service/rootfs/etc/s6-overlay/s6-rc.d/worker:/etc/s6-overlay/s6-rc.d/worker:ro
+      - ./legacy-service/rootfs/etc/s6-overlay/s6-rc.d/user:/etc/s6-overlay/s6-rc.d/user:ro

@@ -1,0 +1,33 @@
+#!/bin/sh
+# s6-overlay's S6_STAGE2_HOOK, run on every boot before services are compiled.
+#
+# s6-overlay 3.2.3.1+ treats a user bundle in /etc/s6-overlay/s6-rc.d/user as
+# deprecated, and writes into it at boot, which fails on a read-only root (and
+# would then ignore our own services in user-bundles.d). Images built on this
+# one that still add services there would no longer start.
+#
+# So s6-overlay reads a copy of /etc/s6-overlay, made here in /run (through
+# S6_RUNTIME_PROFILE=nhsla and the /etc/cont-profile.d/nhsla symlink), in which
+# any legacy bundle entries are moved into user-bundles.d. cont-init.d and the
+# other legacy directories are still read from /etc. Services belong in
+# /etc/s6-overlay/user-bundles.d/user/contents.d; the old place still works.
+set -eu
+src=/etc/s6-overlay
+dst=/run/nhsla-s6-profile/s6-overlay
+
+rm -rf "${dst%/*}"
+mkdir -p "$dst"
+cp -R --preserve=mode,links "$src/." "$dst/"
+# The legacy init directories are read from the profile too: use /etc's
+for d in cont-init.d cont-finish.d fix-attrs.d services.d; do
+  ln -s "/etc/$d" "${dst%/*}/$d"
+done
+
+for bundle in user user2; do
+  [ -d "$dst/s6-rc.d/$bundle" ] || continue
+  echo "nhsla-s6-profile: warning: $src/s6-rc.d/$bundle is deprecated; put its contents.d entries in $src/user-bundles.d/$bundle/contents.d" >&2
+  if [ -d "$dst/s6-rc.d/$bundle/contents.d" ]; then
+    cp -R --preserve=mode,links "$dst/s6-rc.d/$bundle/contents.d/." "$dst/user-bundles.d/$bundle/contents.d/"
+  fi
+  rm -rf "$dst/s6-rc.d/$bundle"
+done

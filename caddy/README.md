@@ -1,16 +1,14 @@
 # nhsl-caddy
 
-A [Caddy](https://caddyserver.com/) image built `FROM scratch`. It replaces
-OpenResty in front of PHP-FPM, in the same pod layout: Caddy on 8080, PHP-FPM
-on 127.0.0.1:9000, and the app shared through `/app-shared`.
+A [Caddy](https://caddyserver.com/) image built `FROM scratch`, the web server
+in front of PHP-FPM in each site's pod: Caddy on 8080, PHP-FPM on
+127.0.0.1:9000, and the app shared through `/app-shared`.
 
 The image contains only the static `caddy` binary (taken from the official
 `caddy:<version>-alpine` image), the CA bundle, `mime.types`, a passwd entry
 for `nhsla`, and our config. There's no OS, shell or package manager, so
 there's very little for a vulnerability scanner to flag, and very little an
 attacker could use.
-
-**Moving a chart from OpenResty?** See [MIGRATING.md](MIGRATING.md).
 
 Configuration that every site needs lives in the image:
 - error pages
@@ -27,6 +25,7 @@ own if it needs to.
 ```
 ghcr.io/nhsleadership/nhsl-caddy:2.11.9   # upstream Caddy version, rebuilt weekly. Pin this one.
 ghcr.io/nhsleadership/nhsl-caddy:master   # latest build from master
+ghcr.io/nhsleadership/nhsl-caddy:2.11.9-20261208   # one build, never moves (kept 90 days)
 ```
 
 ## How the config fits together

@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - phpfpm/**
+      - scripts/build-php-fpm-exporter.sh
       - tests/php/**
       - tests/app/**
       - .github/workflows/build-php.yml
@@ -14,45 +15,52 @@ on:
     - cron: "0 5 * * *"
   workflow_dispatch:
 
+# Everything that publishes (push, schedule, dispatch) shares one group, so two
+# runs can never race to move the tags. A newer PR run replaces an older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: nhsl-ubuntu-phpv2
   ORG: nhsleadership
 
 jobs:
+  # Built fresh on every run, with the latest Go, so standard library fixes
+  # reach the image with the next daily build.
   build-php-fpm-exporter:
     runs-on: ubuntu-latest
     permissions:
       contents: read
 
     steps:
-      - name: Create cache to store artifacts
-        uses: actions/cache@v6
-        with:
-          path: artifacts
-          key: exporter-multiarch-v2.3.6
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Checkout php-fpm_exporter repo
-        uses: actions/checkout@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          repository: sysdiglabs/php-fpm_exporter
-          ref: v2.3.6
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version: '^1.27.4'
+          go-version: stable
+          check-latest: true
+          cache: false
 
       - name: Build php-fpm exporter (amd64 + arm64)
-        run: |
-          mkdir -p artifacts
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o artifacts/php-fpm_exporter-amd64
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o artifacts/php-fpm_exporter-arm64
+        run: ./scripts/build-php-fpm-exporter.sh artifacts amd64 arm64
 
-  # Run each PHP version behind nhsl-caddy and OpenResty (with our charts'
-  # site.confs) and check PATH_INFO handling and that uploaded files can never
-  # run as PHP. Nothing is published unless this passes.
+      - name: Upload php-fpm exporter
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: php-fpm_exporter
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Run each PHP version, on each architecture, behind nhsl-caddy (Laravel and
+  # Moodle profiles) and check PATH_INFO handling, that uploaded
+  # files can never run as PHP, logging, cron, metrics and mail. Nothing is
+  # published unless this passes.
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     needs: build-php-fpm-exporter
     permissions:
       contents: read
@@ -62,51 +70,54 @@ jobs:
       fail-fast: false
       matrix:
         php_version: ['8.3', '8.4', '8.5']
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Restore exporter cache
-        uses: actions/cache/restore@v6
+      - name: Download php-fpm exporter
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: php-fpm_exporter
           path: artifacts
-          key: exporter-multiarch-v2.3.6
 
-      - name: Copy exporter artifact
-        run: |
-          mkdir -p phpfpm/rootfs/usr/local/bin/
-          cp artifacts/php-fpm_exporter-amd64 phpfpm/rootfs/usr/local/bin/php-fpm_exporter
-          chmod +x phpfpm/rootfs/usr/local/bin/php-fpm_exporter
+      - name: Copy exporter artifact for ${{ matrix.arch }}
+        run: install -D -m 0755 artifacts/php-fpm_exporter-${{ matrix.arch }} phpfpm/rootfs/usr/local/bin/php-fpm_exporter
 
       - name: Get PHP modules list
         run: |
           PHP_SHORT=$(echo "${{ matrix.php_version }}" | tr -d '.')
-          echo "PHP_MODS=$(awk '$1=$1' ORS=' ' ./phpfpm/php${PHP_SHORT}.txt)" >> $GITHUB_ENV
+          echo "PHP_MODS=$(tr -d '\r' < ./phpfpm/php${PHP_SHORT}.txt | awk '$1=$1' ORS=' ')" >> $GITHUB_ENV
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Login to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build PHP ${{ matrix.php_version }}
-        uses: docker/build-push-action@v7
+      - name: Build PHP ${{ matrix.php_version }} (${{ matrix.arch }})
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./phpfpm
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           load: true
           tags: nhsl-ubuntu-phpv2:test
           build-args: |
             PHP_VERSION=${{ matrix.php_version }}
             PHP_PACKAGES=${{ env.PHP_MODS }}
-          cache-from: type=gha,scope=${{ matrix.php_version }}-amd64
+          cache-from: type=gha,scope=${{ matrix.php_version }}-${{ matrix.arch }}
 
-      - name: PATH_INFO and upload-execution tests
+      - name: Image tests
         run: PHPFPM_IMAGE=nhsl-ubuntu-phpv2:test ./tests/php/run.sh
 
   build:
@@ -133,30 +144,27 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Restore exporter cache
-        uses: actions/cache/restore@v6
+      - name: Download php-fpm exporter
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: php-fpm_exporter
           path: artifacts
-          key: exporter-multiarch-v2.3.6
 
       - name: Copy exporter artifact for ${{ matrix.arch }}
-        run: |
-          mkdir -p phpfpm/rootfs/usr/local/bin/
-          cp artifacts/php-fpm_exporter-${{ matrix.arch }} phpfpm/rootfs/usr/local/bin/php-fpm_exporter
-          chmod +x phpfpm/rootfs/usr/local/bin/php-fpm_exporter
+        run: install -D -m 0755 artifacts/php-fpm_exporter-${{ matrix.arch }} phpfpm/rootfs/usr/local/bin/php-fpm_exporter
 
       - name: Get PHP modules list
         run: |
           PHP_SHORT=$(echo "${{ matrix.php_version }}" | tr -d '.')
-          echo "PHP_MODS=$(awk '$1=$1' ORS=' ' ./phpfpm/php${PHP_SHORT}.txt)" >> $GITHUB_ENV
+          echo "PHP_MODS=$(tr -d '\r' < ./phpfpm/php${PHP_SHORT}.txt | awk '$1=$1' ORS=' ')" >> $GITHUB_ENV
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Login to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -164,7 +172,7 @@ jobs:
 
       - name: Extract metadata (labels) for Docker
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ env.ORG }}/${{ env.IMAGE_NAME }}
 
@@ -172,7 +180,7 @@ jobs:
       # packages do, so a cached build would republish yesterday's packages.
       # The push step below reuses this fresh build through cache-to.
       - name: Build PHP ${{ matrix.php_version }} for scanning (${{ matrix.arch }})
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./phpfpm
           platforms: ${{ matrix.platform }}
@@ -187,21 +195,21 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.php_version }}-${{ matrix.arch }}
 
       - name: Generate SBOM with Syft
-        uses: anchore/sbom-action@v0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: scan-target:${{ matrix.php_version }}-${{ matrix.arch }}
           format: spdx-json
           output-file: sbom-php${{ matrix.php_version }}-${{ matrix.arch }}.spdx.json
 
       - name: Upload SBOM as artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-php${{ matrix.php_version }}-${{ matrix.arch }}
           path: sbom-php${{ matrix.php_version }}-${{ matrix.arch }}.spdx.json
 
       - name: Scan PHP ${{ matrix.php_version }} image with Grype (${{ matrix.arch }})
         id: grype
-        uses: anchore/scan-action@v7
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: scan-target:${{ matrix.php_version }}-${{ matrix.arch }}
           output-format: sarif
@@ -210,14 +218,16 @@ jobs:
           fail-build: false
 
       - name: Upload scan results to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: ${{ steps.grype.outputs.sarif }}
           category: phpfpm-${{ matrix.php_version }}-${{ matrix.arch }}
 
+      # The SBOM and full build provenance are attached to the image itself
+      # (docker buildx imagetools inspect --format '{{ json .SBOM }}').
       - name: Build and push by digest
         id: push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./phpfpm
           platforms: ${{ matrix.platform }}
@@ -227,6 +237,8 @@ jobs:
             PHP_PACKAGES=${{ env.PHP_MODS }}
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.ORG }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ matrix.php_version }}-${{ matrix.arch }}
+          sbom: true
+          provenance: mode=max
 
       - name: Export digest
         run: |
@@ -235,7 +247,7 @@ jobs:
           touch "/tmp/digests/${digest#sha256:}"
 
       - name: Upload digest
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digests-${{ matrix.php_version }}-${{ matrix.arch }}
           path: /tmp/digests/*
@@ -248,6 +260,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
 
     strategy:
       fail-fast: false
@@ -256,32 +270,58 @@ jobs:
 
     steps:
       - name: Download digests for PHP ${{ matrix.php_version }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: /tmp/digests
           pattern: digests-${{ matrix.php_version }}-*
           merge-multiple: true
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Login to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # <version>-master moves to each new build. <version>-YYYYMMDD never
+      # moves, so charts can pin a build; a second build on the same day gets
+      # <version>-YYYYMMDD.1, and so on.
       - name: Create manifest list and push
+        id: manifest
         working-directory: /tmp/digests
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.ORG }}/${{ env.IMAGE_NAME }}
+          SERIES: ${{ matrix.php_version }}
         run: |
+          dated="$SERIES-$(date -u +%Y%m%d)"
+          base=$dated; n=0
+          while docker buildx imagetools inspect "$IMAGE:$dated" >/dev/null 2>&1; do
+            n=$((n+1)); dated="$base.$n"
+          done
           docker buildx imagetools create \
-            -t ${{ env.REGISTRY }}/${{ env.ORG }}/${{ env.IMAGE_NAME }}:${{ matrix.php_version }}-master \
-            $(printf '${{ env.REGISTRY }}/${{ env.ORG }}/${{ env.IMAGE_NAME }}@sha256:%s ' *)
+            -t "$IMAGE:$SERIES-master" \
+            -t "$IMAGE:$dated" \
+            $(printf "$IMAGE@sha256:%s " *)
+          digest=$(docker buildx imagetools inspect "$IMAGE:$dated" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "dated=$dated" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Published \`$IMAGE:$SERIES-master\` and \`$IMAGE:$dated\` ($digest)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Inspect image
-        run: |
-          docker buildx imagetools inspect ${{ env.REGISTRY }}/${{ env.ORG }}/${{ env.IMAGE_NAME }}:${{ matrix.php_version }}-master
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.ORG }}/${{ env.IMAGE_NAME }}
+        run: docker buildx imagetools inspect "$IMAGE:${{ steps.manifest.outputs.dated }}"
+
+      # Signed, so consumers can check the image was built here:
+      #   gh attestation verify oci://ghcr.io/nhsleadership/nhsl-ubuntu-phpv2:8.4-master -R NHSLeadership/nhsl-docker-base
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ env.ORG }}/${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.manifest.outputs.digest }}
 
   # Runs after publishing, so a fixable vulnerability never holds back an image
   # that's already better than the one it replaces, but the run still goes red.
@@ -299,14 +339,14 @@ jobs:
 
     steps:
       - name: Login to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Fail on fixable high or critical vulnerabilities
-        uses: anchore/scan-action@v7
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: ${{ env.REGISTRY }}/${{ env.ORG }}/${{ env.IMAGE_NAME }}:${{ matrix.php_version }}-master
           output-format: table

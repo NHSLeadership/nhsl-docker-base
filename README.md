@@ -10,9 +10,8 @@ deployment of the PHP-FPM image.
 
 | Image | Source | Tags | Docs |
 |---|---|---|---|
-| `ghcr.io/nhsleadership/nhsl-ubuntu-phpv2` | [`phpfpm/`](phpfpm/) | `8.3-master`, `8.4-master`, `8.5-master` | [below](#php-fpm) |
-| `ghcr.io/nhsleadership/nhsl-caddy` | [`caddy/`](caddy/) | `<caddy version>` (e.g. `2.11.9`, pin this), `master`, `latest` | [caddy/README.md](caddy/README.md) |
-| `ghcr.io/nhsleadership/nhsl-ubuntu-openresty` | [`openresty/`](openresty/) | `latest`, `master` | **Deprecated**: see [below](#openresty-deprecated) |
+| `ghcr.io/nhsleadership/nhsl-ubuntu-phpv2` | [`phpfpm/`](phpfpm/) | `8.3-master`, `8.4-master`, `8.5-master`; dated builds such as `8.4-20261208` | [below](#php-fpm) |
+| `ghcr.io/nhsleadership/nhsl-caddy` | [`caddy/`](caddy/) | `<caddy version>` (e.g. `2.11.9`, pin this), `master`, `latest`; dated builds such as `2.11.9-20261208` | [caddy/README.md](caddy/README.md) |
 
 All images are built for `linux/amd64` and `linux/arm64` and published to
 GitHub's container registry. The PHP-FPM images are rebuilt from scratch every
@@ -21,19 +20,32 @@ SBOM and runs a Grype scan for each build, with results in the repository's
 Security tab. If a published PHP-FPM image still has a high or critical
 vulnerability with a fix available, the workflow fails so someone looks at it.
 
-## OpenResty (deprecated)
+### Tags and retention
 
-`nhsl-ubuntu-openresty` is deprecated. **Use `nhsl-caddy` for new sites, and
-move existing ones over** with [caddy/MIGRATING.md](caddy/MIGRATING.md).
+The PHP-FPM and Caddy images get two kinds of tag:
 
-Until the remaining charts have moved, the OpenResty image is still rebuilt
-weekly for security fixes, but it gets no new features or configuration
-changes. It will be removed once nothing uses it.
+- **Moving tags** (`8.4-master`, `2.11.9`, `latest`…) always point at the
+  newest build, so you get security fixes when pods restart.
+- **Dated tags** (`8.4-20261208`, `2.11.9-20261208`) never move. Pin one to
+  hold a site on a known build, e.g. while investigating a regression, then
+  move back. A second build on the same day gets `8.4-20261208.1`, and so on.
 
-The OpenResty image runs on port 8080, with Lua Prometheus metrics on 9145. Its
-config lives at `/usr/local/openresty/nginx/conf/nginx.conf` and
-`/usr/local/openresty/nginx/conf/site.conf`; charts override `site.conf` with a
-ConfigMap.
+A weekly workflow ([`ghcr-retention.yml`](.github/workflows/ghcr-retention.yml))
+deletes dated builds older than 90 days (keeping the newest 10 of each series
+whatever their age), and untagged images more than 14 days old that no tag
+uses. Anything a moving tag points at is never deleted. Don't pin images by
+digest alone: an untagged digest is deleted after 14 days.
+
+### Verifying images
+
+Each image carries an SBOM and build provenance, and a signed provenance
+attestation from GitHub Actions. To check an image was built by this
+repository's workflows:
+
+```bash
+gh attestation verify oci://ghcr.io/nhsleadership/nhsl-ubuntu-phpv2:8.4-master -R NHSLeadership/nhsl-docker-base
+docker buildx imagetools inspect ghcr.io/nhsleadership/nhsl-ubuntu-phpv2:8.4-master --format '{{ json .SBOM }}'
+```
 
 ## Common to all images
 
@@ -79,9 +91,9 @@ Job output is passed through to stdout as-is, so JSON log lines stay JSON.
 |---|---|---|
 | `AWS_HOST_ENVIRONMENT` | If set, the app is copied from `/app` to `/app-shared` on startup, for the web server container to read | |
 | `ENVIRONMENT` | Unless this is `production`, `display_errors` is turned on | |
-| `MAIL_HOST` | SMTP relay host for ssmtp | `outbound.kube-mail` |
+| `MAIL_HOST` | SMTP relay host for msmtp (`/usr/sbin/sendmail`) | `outbound.kube-mail` |
 | `MAIL_PORT` | SMTP relay port | `25` |
-| `MAIL_ROOT` | ssmtp `root` address | `devops@nhsx.uk` |
+| `MAIL_ROOT` | Where mail to a bare local name (`root`) goes, and the envelope sender when a message has no `From:` | `devops@nhsx.uk` |
 | `REDIS_SESSIONS` | If set to any value, PHP sessions are stored in Redis | |
 | `REDIS_HOST` | Redis `host[:port]` for sessions. Port defaults to `6379` | `redis:6379` |
 | `ROLE` | See [Roles](#roles) | |
@@ -116,9 +128,42 @@ If you replace `php.ini` or `www.conf` wholesale, keep these settings:
 - `pm.status_listen = 127.0.0.1:9001` in `www.conf`, which metrics and
   `php-fpm-healthcheck` rely on
 
-Moodle behind Caddy needs `cgi.fix_pathinfo=1`, which its charts set in a
-drop-in (see [caddy/MIGRATING.md](caddy/MIGRATING.md)). That is only safe with
-`limit_extensions` in place. `tests/php/run.sh` checks these settings.
+Moodle behind Caddy needs `cgi.fix_pathinfo=1` for URLs with a path after
+`.php` (`theme/styles.php/…`, `pluginfile.php/…`), which php-fpm otherwise
+refuses with a 403. The moodle charts set it in a drop-in mounted at
+`/etc/php/<version>/fpm/conf.d/` (a file anywhere else is ignored). Other apps
+only need it if they use such URLs. That is only safe with `limit_extensions`
+in place. `tests/php/run.sh` checks these settings.
+
+Other defaults in `php.ini` worth knowing:
+
+- **OPcache never checks files for changes** (`opcache.validate_timestamps=0`),
+  because code can't change in a running container. Restart the container to
+  pick up new code. For local development with code mounted from your machine,
+  add `opcache.validate_timestamps=1` in an `/etc/php/fpm/conf.d/` drop-in. The
+  CLI isn't affected. OPcache gets 256 MB and up to 32531 files, enough for
+  Moodle; count it in the pod's memory limit (see [Scaling](#scaling)).
+- **Session cookies** are `HttpOnly` and `SameSite=Lax`, and
+  `session.use_strict_mode=1` rejects session IDs PHP didn't issue. They aren't
+  marked `Secure`, as TLS ends before the pod and plain-HTTP local development
+  would lose its session; set `session.cookie_secure=1` in a drop-in if your
+  site is HTTPS only. Moodle, Laravel and WordPress manage their own cookies,
+  so this mostly affects apps using PHP's sessions directly. Sites that need
+  the session cookie on cross-site POSTs (SAML, for example) need
+  `session.cookie_samesite=None` with `cookie_secure=1`.
+- **Uploads** are limited to 512 MB per file (`upload_max_filesize`), and
+  520 MB per request (`post_max_size`) so a 512 MB file still fits alongside
+  the rest of the form. (`upload_max_filesize` used to say 1G, but
+  `post_max_size` held uploads to under 512 MB anyway.)
+
+### Mail
+
+`/usr/sbin/sendmail` (which PHP's `mail()` uses) is
+[msmtp](https://marlam.de/msmtp/), relaying without authentication or TLS to
+`MAIL_HOST:MAIL_PORT`. As with ssmtp, which the image used before, the
+envelope sender is the message's `From:` address unless the sender passes
+`-f`, so SPF and DMARC alignment are unchanged. msmtp's config is written to
+`/nhsla/etc/msmtprc` on startup.
 
 ### Startup scripts
 
@@ -126,6 +171,15 @@ On boot, s6-overlay (`ENTRYPOINT ["/init"]`) runs the scripts in
 `/etc/cont-init.d` in order, then starts the services. `01-` and `02-` are
 ours. Add your own from `03-` up, and check `ROLE` if a script should only run
 in some containers.
+
+To add a service, define it in `/etc/s6-overlay/s6-rc.d/<name>/` and add an
+empty `/etc/s6-overlay/user-bundles.d/user/contents.d/<name>`. The old
+`/etc/s6-overlay/s6-rc.d/user/contents.d/<name>` still works, with a warning,
+but is deprecated: s6-overlay 3.2.3.1+ can't use it on a read-only root, so on
+each boot `nhsla-s6-profile` makes a copy of `/etc/s6-overlay` in `/run` with
+those entries moved, and s6-overlay reads that (`S6_RUNTIME_PROFILE=nhsla`).
+Having both paths is fine, so images can move over while older base images
+are still in use (s6-overlay before 3.2.3.1 only reads the old path).
 
 ### Scaling
 
@@ -182,14 +236,27 @@ In PHP 8.5, OPcache is part of PHP itself and always enabled, so there's no
 make help
 ```
 
+The Makefile does what CI does, for this machine's architecture only (so the
+image can be run). Building a PHP-FPM image builds `php-fpm_exporter` first,
+which needs [Go](https://go.dev/dl/).
+
 | Target | What it does |
 |---|---|
 | `make build-php83` … `build-php85` | Build a PHP-FPM image |
+| `make test-php83` … `test-php85` | Build a PHP-FPM image and run `tests/php/run.sh` against it, as CI does |
 | `make build-caddy` | Build the Caddy image |
 | `make build-all` | Build the Caddy and all PHP-FPM images |
 | `make test-caddy` | Run Caddy with PHP-FPM on port 8080 and smoke-test it |
-| `make test-php83` … `test-php85` | Run a PHP-FPM image behind OpenResty on port 8080 |
 
 Set `REPO` to prefix the image name and `TAG` to change the tag (default
-`dev`). CI also runs `tests/php/run.sh` for every PHP version behind both Caddy
-and OpenResty, and doesn't publish an image unless it passes.
+`dev`). For Podman, add `DOCKER=podman`; if port 8080 is taken, set
+`HOST_PORT`:
+
+```bash
+make DOCKER=podman HOST_PORT=18080 test-php84
+```
+
+`tests/php/run.sh` runs the image behind Caddy (Laravel and Moodle profiles) and checks
+PATH_INFO handling, that uploads can't run as PHP, logging, file ownership,
+metrics, `php.ini` settings, mail and cron. CI runs it for every PHP version on
+amd64 and arm64, and doesn't publish an image unless it passes.
