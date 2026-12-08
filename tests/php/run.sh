@@ -3,7 +3,8 @@
 # image under test behind each way we serve it: nhsl-caddy with the image's
 # own settings, nhsl-caddy for Moodle with the charts' cgi.fix_pathinfo=1
 # override, and OpenResty with the Moodle and Laravel site.confs from our
-# charts. Then runs tests/php/cron.sh against the image in the CRON role.
+# charts. Then runs tests/php/image.sh against the image on its own (with a
+# mail relay), and tests/php/cron.sh against it in the CRON role.
 #
 #   PHPFPM_IMAGE=nhsl-ubuntu-phpv2:8.4-test ./tests/php/run.sh
 #
@@ -48,6 +49,18 @@ stack "OpenResty, Moodle site.conf, image settings" \
 stack "OpenResty, Laravel site.conf, image settings" \
   "-f tests/php/compose.openresty.yml" \
   SITE_CONF=../shared-app-openresty.conf EXPECT_FIX_PATHINFO=0 SLASH_ARGS=front
+
+# The image on its own: ownership, metrics, ini settings and mail
+c="$DOCKER compose -f tests/php/compose.image.yml"
+echo "=== image checks"
+$c down -v --remove-orphans >/dev/null 2>&1
+if $c up -d --quiet-pull >/dev/null 2>&1; then
+  COMPOSE="$c" ./tests/php/image.sh || { status=1; $c logs --tail 50; }
+else
+  echo "FAIL could not start the image checks"; $c logs --tail 50; status=1
+fi
+$c down -v --remove-orphans >/dev/null 2>&1
+echo
 
 # The CRON role: supercronic running a job from tests/php/crontab
 c="$DOCKER compose -f tests/php/compose.cron.yml"
