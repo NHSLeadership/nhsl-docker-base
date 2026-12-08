@@ -10,14 +10,16 @@ deployment of the PHP-FPM image.
 
 | Image | Source | Tags | Docs |
 |---|---|---|---|
-| `ghcr.io/nhsleadership/nhsl-ubuntu-phpv2` | [`phpfpm/`](phpfpm/) | `8.2-master`, `8.3-master`, `8.4-master`, `8.5-master` | [below](#php-fpm) |
+| `ghcr.io/nhsleadership/nhsl-ubuntu-phpv2` | [`phpfpm/`](phpfpm/) | `8.3-master`, `8.4-master`, `8.5-master` | [below](#php-fpm) |
 | `ghcr.io/nhsleadership/nhsl-caddy` | [`caddy/`](caddy/) | `<caddy version>` (e.g. `2.11.9`, pin this), `master`, `latest` | [caddy/README.md](caddy/README.md) |
 | `ghcr.io/nhsleadership/nhsl-ubuntu-openresty` | [`openresty/`](openresty/) | `latest`, `master` | **Deprecated**: see [below](#openresty-deprecated) |
 
-All images are built for `linux/amd64` and `linux/arm64`, published to GitHub's
-container registry, and rebuilt every Monday to pick up security fixes. CI
-generates an SBOM and runs a Grype scan for each build, with results in the
-repository's Security tab.
+All images are built for `linux/amd64` and `linux/arm64` and published to
+GitHub's container registry. The PHP-FPM images are rebuilt from scratch every
+day to pick up security fixes, and the others every Monday. CI generates an
+SBOM and runs a Grype scan for each build, with results in the repository's
+Security tab. If a published PHP-FPM image still has a high or critical
+vulnerability with a fix available, the workflow fails so someone looks at it.
 
 ## OpenResty (deprecated)
 
@@ -46,11 +48,12 @@ ConfigMap.
 
 ## PHP-FPM
 
-An Ubuntu image with PHP-FPM from the [Ondřej Surý PPA](https://launchpad.net/~ondrej/+archive/ubuntu/php),
+A Debian (trixie) image with PHP-FPM from [Ondřej Surý's repository](https://deb.sury.org/),
 [s6-overlay](https://github.com/just-containers/s6-overlay) as init,
 [supercronic](https://github.com/aptible/supercronic) for cron, and
 [`php-fpm_exporter`](https://github.com/sysdiglabs/php-fpm_exporter) for
-metrics.
+metrics. It was based on Ubuntu until December 2026; the image name still says
+`ubuntu` so existing charts keep working.
 
 ### Roles
 
@@ -103,7 +106,7 @@ a layered image. Don't use environment variables for this.
 | `/etc/php/fpm/conf.d/*.ini` | Extra FPM ini files. Prefer these to replacing `php.ini` |
 | `/etc/php/cli/conf.d/*.ini` | Extra CLI ini files (cron, wp-cli, artisan) |
 
-The CLI uses Ubuntu's stock `php.ini` plus `99-nhsla-cli.ini`, which sets
+The CLI uses the package's stock `php.ini` plus `99-nhsla-cli.ini`, which sets
 `variables_order = "EGPCS"` so `$_ENV` is filled in as it is under FPM.
 
 If you replace `php.ini` or `www.conf` wholesale, keep these settings:
@@ -181,11 +184,11 @@ make help
 
 | Target | What it does |
 |---|---|
-| `make build-php82` … `build-php85` | Build a PHP-FPM image |
+| `make build-php83` … `build-php85` | Build a PHP-FPM image |
 | `make build-caddy` | Build the Caddy image |
 | `make build-all` | Build the Caddy and all PHP-FPM images |
 | `make test-caddy` | Run Caddy with PHP-FPM on port 8080 and smoke-test it |
-| `make test-php82` … `test-php85` | Run a PHP-FPM image behind OpenResty on port 8080 |
+| `make test-php83` … `test-php85` | Run a PHP-FPM image behind OpenResty on port 8080 |
 
 Set `REPO` to prefix the image name and `TAG` to change the tag (default
 `dev`). CI also runs `tests/php/run.sh` for every PHP version behind both Caddy

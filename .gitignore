@@ -1,0 +1,2 @@
+# Built by CI (or locally) and copied in before docker build
+phpfpm/rootfs/usr/local/bin/php-fpm_exporter

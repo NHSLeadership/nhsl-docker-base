@@ -1,4 +1,4 @@
-FROM ubuntu:noble
+FROM debian:trixie-slim
 LABEL maintainer="devops@nhsx.uk"
 
 ARG PHP_VERSION
@@ -23,21 +23,20 @@ ENV S6_OVERLAY_VERSION=3.2.3.0 \
 COPY --chown=1000:1000 /rootfs/ /
 
 RUN set -eux; \
-    # Retry transient apt download failures (the Launchpad PPA intermittently returns 503s)
-    # and treat an index that still fails to download as an error, rather than silently
-    # falling back to Ubuntu's own (older) PHP packages.
+    # Retry transient apt download failures and treat an index that still fails to
+    # download as an error, rather than silently falling back to Debian's own PHP packages.
     printf '%s\n' 'Acquire::Retries "30";' 'Acquire::https::Timeout "30";' 'APT::Update::Error-Mode "any";' \
         > /etc/apt/apt.conf.d/80-retries; \
     apt-get update; \
+    # The base image is only republished every few weeks, so pull in any security
+    # fixes released since then.
+    apt-get upgrade -y; \
     apt-get install -y --no-install-recommends \
         busybox-static \
         ca-certificates \
         curl \
-        git \
-        less \
         libfcgi-bin \
-        nano \
-        openssh-client \
+        procps \
         ssmtp \
         unzip \
         zip \
@@ -59,23 +58,27 @@ RUN set -eux; \
     tar -C / -Jxpf /tmp/s6-arch.tar.xz; \
     rm /tmp/s6-*.tar.xz; \
     \
-    # Set up Ondrej PHP PPA (signed-by, no apt-key)
+    # Set up Ondřej Surý's PHP repository, trusting its key for that repository only
     mkdir -p /etc/apt/keyrings; \
     curl --proto "=https" --tlsv1.3 --retry 5 --retry-all-errors -fsSL \
-        "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x4F4EA0AAE5267A6C" \
-        -o /etc/apt/keyrings/ondrej-php.asc; \
+        https://packages.sury.org/php/apt.gpg \
+        -o /etc/apt/keyrings/sury-php.gpg; \
     . /etc/os-release; \
-    echo "deb [signed-by=/etc/apt/keyrings/ondrej-php.asc] https://ppa.launchpadcontent.net/ondrej/php/ubuntu ${VERSION_CODENAME} main" \
-        > /etc/apt/sources.list.d/ondrej-php.list; \
+    echo "deb [signed-by=/etc/apt/keyrings/sury-php.gpg] https://packages.sury.org/php/ ${VERSION_CODENAME} main" \
+        > /etc/apt/sources.list.d/sury-php.list; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ${PHP_PACKAGES}; \
+    # php-fpm depends on "systemd | systemd-tmpfiles". Satisfy it with the
+    # standalone tmpfiles package rather than all of systemd, which a container
+    # never runs.
+    apt-get install -y --no-install-recommends systemd-standalone-tmpfiles ${PHP_PACKAGES}; \
+    if dpkg -s systemd >/dev/null 2>&1; then echo "ERROR: systemd was installed" >&2; exit 1; fi; \
     \
-    # Fail the build if PHP did not come from the Sury PPA (e.g. an Ubuntu fallback)
+    # Fail the build if PHP did not come from the Sury repository (e.g. a Debian fallback)
     for pkg in php${PHP_VERSION}-cli php${PHP_VERSION}-fpm; do \
         ver="$(dpkg-query -W -f='${Version}' "$pkg")"; \
         case "$ver" in \
-            *deb.sury.org*) echo "$pkg $ver" ;; \
-            *) echo "ERROR: $pkg $ver is not from the Sury PPA" >&2; exit 1 ;; \
+            *debsuryorg*) echo "$pkg $ver" ;; \
+            *) echo "ERROR: $pkg $ver is not from the Sury repository" >&2; exit 1 ;; \
         esac; \
     done; \
     \
@@ -98,7 +101,6 @@ RUN set -eux; \
     ln -s "/usr/local/bin/${SUPERCRONIC}" /usr/local/bin/supercronic; \
     \
     # User and directory setup
-    userdel -r ubuntu 2>/dev/null || true; \
     useradd --create-home --shell /bin/bash --uid 1000 nhsla; \
     mkdir -p /app/public /nhsla; \
     chown -R nhsla:nhsla /app /nhsla; \
