@@ -1,63 +1,73 @@
-ifndef TAG
-	TAG := dev
-endif
+# Local builds and tests, matching what CI does (.github/workflows/build-*.yml).
+# Images are built for this machine's architecture only, so they can be loaded
+# and run. Works with Podman too: make DOCKER=podman test-php84
+DOCKER ?= docker
+TAG ?= dev
+REPO ?=
+HOST_PORT ?= 8080
+# Extra flags for docker build, e.g. DOCKER_BUILD_FLAGS=--no-cache
+DOCKER_BUILD_FLAGS ?=
+ARCH ?= $(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
+PLATFORM := linux/$(ARCH)
+EXPORTER := phpfpm/rootfs/usr/local/bin/php-fpm_exporter
+
+.PHONY: help build-all build-caddy test-caddy build-openresty clean \
+	build-php83 build-php84 build-php85 test-php83 test-php84 test-php85
 
 help:
 	@echo ""
 	@echo "usage: make COMMAND VAR1=something VAR2=something [...]"
 	@echo ""
 	@echo "Vars:"
+	@echo "    DOCKER		default 'docker'. Set to 'podman' to use Podman"
 	@echo "    REPO		default is blank. Prepends a Docker repo name. <repo>/<image>:<tag>"
 	@echo "    TAG		default 'dev'. Appends a Docker tag <repo>/<image>:<tag>"
+	@echo "    ARCH		default '$(ARCH)' (this machine). amd64 or arm64"
+	@echo "    HOST_PORT		default '8080'. Port for the test-php* stacks"
 	@echo ""
 	@echo "Commands:"
 	@echo "    build-all		Builds the Caddy and all PHP images with the same tag"
 	@echo "    build-caddy		Builds the NHSLA Caddy image"
 	@echo "    build-openresty	Builds the NHSLA OpenResty image (DEPRECATED: use Caddy)"
-	@echo "    build-php83		Builds a PHP 8.3 image"
-	@echo "    build-php84          Builds a PHP 8.4 image"
-	@echo "    build-php85          Builds a PHP 8.5 image"
-	@echo ""
-	@echo "!! Test containers will be available at http://localhost:8080 once running."
-	@echo "    test-php83		Builds and runs a Docker stack on port 8080 to test PHP 8.3"
-	@echo "    test-php84           Builds and runs a Docker stack on port 8080 to test PHP 8.4"
-	@echo "    test-php85           Builds and runs a Docker stack on port 8080 to test PHP 8.5"
+	@echo "    build-php83		Builds a PHP 8.3 image, with php-fpm_exporter (needs Go)"
+	@echo "    build-php84		Builds a PHP 8.4 image, with php-fpm_exporter (needs Go)"
+	@echo "    build-php85		Builds a PHP 8.5 image, with php-fpm_exporter (needs Go)"
+	@echo "    test-php83		Builds the PHP 8.3 image and runs tests/php/run.sh, as CI does"
+	@echo "    test-php84		Builds the PHP 8.4 image and runs tests/php/run.sh, as CI does"
+	@echo "    test-php85		Builds the PHP 8.5 image and runs tests/php/run.sh, as CI does"
 	@echo "    test-caddy		Builds the Caddy image, runs it with PHP-FPM on port 8080 and smoke-tests it"
+	@echo "    clean		Removes the locally built php-fpm_exporter"
 	@echo ""
 
 build-all: build-caddy build-php83 build-php84 build-php85
 
 build-caddy:
-	docker build --platform linux/amd64,linux/arm64 -t ${REPO}nhsl-caddy:${TAG} -f ./caddy/Dockerfile ./caddy/
+	$(DOCKER) build --platform $(PLATFORM) $(DOCKER_BUILD_FLAGS) -t $(REPO)nhsl-caddy:$(TAG) -f ./caddy/Dockerfile ./caddy/
 
 test-caddy:
-	docker compose -f tests/caddy/compose.yml up -d --build
-	./tests/caddy/smoke.sh; status=$$?; docker compose -f tests/caddy/compose.yml down -v; exit $$status
+	$(DOCKER) compose -f tests/caddy/compose.yml up -d --build
+	./tests/caddy/smoke.sh; status=$$?; $(DOCKER) compose -f tests/caddy/compose.yml down -v; exit $$status
 
 # DEPRECATED: OpenResty is replaced by Caddy (see caddy/MIGRATING.md).
 build-openresty:
-	docker build --platform linux/amd64,linux/arm64 -t ${REPO}nhsl-ubuntu-openresty:${TAG} -f ./openresty/Dockerfile ./openresty/
+	$(DOCKER) build --platform $(PLATFORM) $(DOCKER_BUILD_FLAGS) -t $(REPO)nhsl-ubuntu-openresty:$(TAG) -f ./openresty/Dockerfile ./openresty/
 
-build-php83:
-	@echo "$$(tr -d '\r' < ./phpfpm/php83.txt)" > ./phpfpm/php83.txt
-	docker build --platform linux/amd64,linux/arm64 --no-cache --build-arg PHP_VERSION=8.3 --build-arg PHP_PACKAGES="$$(cat ./phpfpm/php83.txt)" -t ${REPO}nhsl-ubuntu-phpv2:8.3-${TAG} -f ./phpfpm/Dockerfile ./phpfpm/
+# php-fpm_exporter, built the same way as in CI
+.build/php-fpm_exporter-%: scripts/build-php-fpm-exporter.sh
+	./scripts/build-php-fpm-exporter.sh .build $*
 
-build-php84:
-	@echo "$$(tr -d '\r' < ./phpfpm/php84.txt)" > ./phpfpm/php84.txt
-	docker build --platform linux/amd64,linux/arm64 --no-cache --build-arg PHP_VERSION=8.4 --build-arg PHP_PACKAGES="$$(cat ./phpfpm/php84.txt)" -t ${REPO}nhsl-ubuntu-phpv2:8.4-${TAG} -f ./phpfpm/Dockerfile ./phpfpm/
+# build-php84 builds PHP 8.4 from phpfpm/php84.txt, and so on
+build-php83 build-php84 build-php85: build-php%: .build/php-fpm_exporter-$(ARCH)
+	install -m 0755 .build/php-fpm_exporter-$(ARCH) $(EXPORTER)
+	v=$$(echo $* | sed 's/^./&./'); \
+	$(DOCKER) build --platform $(PLATFORM) $(DOCKER_BUILD_FLAGS) \
+		--build-arg PHP_VERSION=$$v \
+		--build-arg PHP_PACKAGES="$$(tr -d '\r' < ./phpfpm/php$*.txt | awk '$$1=$$1' ORS=' ')" \
+		-t $(REPO)nhsl-ubuntu-phpv2:$$v-$(TAG) -f ./phpfpm/Dockerfile ./phpfpm/
 
-build-php85:
-	@echo "$$(tr -d '\r' < ./phpfpm/php85.txt)" > ./phpfpm/php85.txt
-	docker build --platform linux/amd64,linux/arm64 --no-cache --build-arg PHP_VERSION=8.5 --build-arg PHP_PACKAGES="$$(cat ./phpfpm/php85.txt)" -t ${REPO}nhsl-ubuntu-phpv2:8.5-${TAG} -f ./phpfpm/Dockerfile ./phpfpm/
+test-php83 test-php84 test-php85: test-php%: build-php%
+	v=$$(echo $* | sed 's/^./&./'); \
+	DOCKER=$(DOCKER) HOST_PORT=$(HOST_PORT) PHPFPM_IMAGE=$(REPO)nhsl-ubuntu-phpv2:$$v-$(TAG) ./tests/php/run.sh
 
-test-php83:
-	@echo "$$(tr -d '\r' < ./phpfpm/php83.txt)" > ./phpfpm/php83.txt
-	env phpmods="$$(cat ./phpfpm/php83.txt)" env phpvers=8.3 docker compose -f tests/docker-compose.yml up --build --force-recreate
-
-test-php84:
-	@echo "$$(tr -d '\r' < ./phpfpm/php84.txt)" > ./phpfpm/php84.txt
-	env phpmods="$$(cat ./phpfpm/php84.txt)" env phpvers=8.4 docker compose -f tests/docker-compose.yml up --build --force-recreate
-
-test-php85:
-	@echo "$$(tr -d '\r' < ./phpfpm/php85.txt)" > ./phpfpm/php85.txt
-	env phpmods="$$(cat ./phpfpm/php85.txt)" env phpvers=8.5 docker compose -f tests/docker-compose.yml up --build --force-recreate
+clean:
+	rm -rf .build $(EXPORTER)
