@@ -1,0 +1,28 @@
+#!/bin/bash
+# /usr/sbin/sendmail (and PHP's mail()): msmtp, relaying to MAIL_HOST.
+#
+# Like ssmtp's FromLineOverride, which this image used before, the envelope
+# sender is the message's From: address, so it stays aligned with From: for
+# SPF/DMARC. In order of preference, the envelope sender is:
+#   1. -f/-r/--from, if the caller gives one
+#   2. the From: header, when recipients are read from the message (-t)
+#   3. MAIL_ROOT (msmtp's "from", see /etc/cont-init.d/02-setup.sh)
+set -euo pipefail
+msmtp=/usr/bin/msmtp
+
+read_recipients=0
+for arg in "$@"; do
+  case $arg in
+    -t|--read-recipients) read_recipients=1 ;;
+    -f*|-r*|--from|--from=*|--read-envelope-from) exec "$msmtp" "$@" ;;
+  esac
+done
+[[ $read_recipients == 1 ]] || exec "$msmtp" "$@"
+
+msg=$(mktemp); trap 'rm -f "$msg"' EXIT
+cat > "$msg"
+if sed '/^\r\{0,1\}$/q' "$msg" | grep -qi '^from:'; then
+  "$msmtp" --read-envelope-from "$@" < "$msg"
+else
+  "$msmtp" "$@" < "$msg"
+fi
