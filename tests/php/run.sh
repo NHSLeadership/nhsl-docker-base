@@ -4,7 +4,8 @@
 # own settings, nhsl-caddy for Moodle with the charts' cgi.fix_pathinfo=1
 # override, and OpenResty with the Moodle and Laravel site.confs from our
 # charts. Then runs tests/php/image.sh against the image on its own (with a
-# mail relay), and tests/php/cron.sh against it in the CRON role.
+# mail relay), again with an app service at the legacy s6-rc.d/user path, and
+# tests/php/cron.sh against it in the CRON role.
 #
 #   PHPFPM_IMAGE=nhsl-ubuntu-phpv2:8.4-test ./tests/php/run.sh
 #
@@ -58,6 +59,22 @@ if $c up -d --quiet-pull >/dev/null 2>&1; then
   COMPOSE="$c" ./tests/php/image.sh || { status=1; $c logs --tail 50; }
 else
   echo "FAIL could not start the image checks"; $c logs --tail 50; status=1
+fi
+$c down -v --remove-orphans >/dev/null 2>&1
+echo
+
+# An app image adding a service at the legacy s6-rc.d/user path still boots
+c="$DOCKER compose -f tests/php/compose.image.yml -f tests/php/compose.legacy-service.yml"
+echo "=== app service in the legacy s6-rc.d/user bundle"
+$c down -v --remove-orphans >/dev/null 2>&1
+if $c up -d --quiet-pull >/dev/null 2>&1; then
+  # The bind-mounted service files belong to whoever checked out the repo
+  COMPOSE="$c" OWNERSHIP_IGNORE="/etc/s6-overlay/s6-rc.d/worker /etc/s6-overlay/s6-rc.d/user" \
+    ./tests/php/image.sh || { status=1; $c logs --tail 50; }
+  if [[ $($c logs --no-color phpfpm 2>&1) == *legacy-worker-running* ]]; then echo "ok   the legacy-path service runs"
+  else echo "FAIL the legacy-path service didn't start"; status=1; fi
+else
+  echo "FAIL could not start the legacy-path service stack"; $c logs --tail 50; status=1
 fi
 $c down -v --remove-orphans >/dev/null 2>&1
 echo

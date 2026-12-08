@@ -27,9 +27,11 @@ for i in $(seq 90); do
 done
 
 # --- Only the app and /nhsla belong to nhsla, so it can't change the image
-in_fpm sh -c 'find / -xdev \( -path /app -o -path /app-shared -o -path /nhsla -o -path /home/nhsla \
-  -o -path /run -o -path /tmp -o -path /proc -o -path /sys -o -path /dev \) -prune \
-  -o \( -user 1000 -o -group 1000 \) -print 2>/dev/null; true' > "$TMP/owned"
+# OWNERSHIP_IGNORE: space-separated paths to skip (e.g. bind mounts)
+prune=""; for p in /app /app-shared /nhsla /home/nhsla /run /tmp /proc /sys /dev ${OWNERSHIP_IGNORE:-}; do
+  prune="$prune${prune:+ -o }-path $p"
+done
+in_fpm sh -c "find / -xdev \\( $prune \\) -prune -o \\( -user 1000 -o -group 1000 \\) -print 2>/dev/null; true" > "$TMP/owned"
 if [[ ! -s $TMP/owned ]]; then ok "nothing outside /app and /nhsla is owned by nhsla"
 else bad "files outside /app and /nhsla are owned by nhsla" "$TMP/owned"; fi
 

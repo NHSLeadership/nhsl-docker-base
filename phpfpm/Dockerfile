@@ -39,6 +39,8 @@ ENV FCGI_CONNECT=127.0.0.1:9001 \
     S6_READ_ONLY_ROOT=1 \
     S6_LOGGING=0 \
     S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0 \
+    S6_STAGE2_HOOK=/usr/local/sbin/nhsla-s6-profile \
+    S6_RUNTIME_PROFILE=nhsla \
     PHP_VERSION=$PHP_VERSION
 
 # Owned by root, so nothing in the running container (uid 1000) can change the
@@ -128,7 +130,7 @@ RUN set -eux; \
         "$SUPERCRONIC_SHA256" "/usr/local/bin/${SUPERCRONIC}"; \
     ln -s "/usr/local/bin/${SUPERCRONIC}" /usr/local/bin/supercronic; \
     \
-    chmod 0755 /usr/local/bin/* /usr/local/sbin/sendmail; \
+    chmod 0755 /usr/local/bin/* /usr/local/sbin/*; \
     COMPOSER_ALLOW_SUPERUSER=1 composer --version; \
     supercronic -version; \
     \
@@ -166,9 +168,13 @@ RUN set -eux; \
     ln -sf /nhsla/etc/msmtprc /etc/msmtprc; \
     \
     chmod 0755 /etc/cont-init.d/*.sh /etc/s6-overlay/s6-rc.d/*/run; \
-    # s6-overlay 3.2.3.1+ writes into a legacy s6-rc.d/user bundle at boot,
-    # which fails on a read-only root. Services go in user-bundles.d/user.
+    # Our own services go in user-bundles.d/user. Images built on this one may
+    # still use the legacy s6-rc.d/user bundle, which s6-overlay 3.2.3.1+
+    # can't handle on a read-only root, so s6-overlay reads a copy made in /run
+    # at boot instead (see /usr/local/sbin/nhsla-s6-profile).
     if [ -e /etc/s6-overlay/s6-rc.d/user ]; then echo "ERROR: use /etc/s6-overlay/user-bundles.d/user" >&2; exit 1; fi; \
+    mkdir -p /etc/cont-profile.d; \
+    ln -s /run/nhsla-s6-profile /etc/cont-profile.d/nhsla; \
     date > /image_base_build_date; \
     \
     # Cleanup

@@ -185,9 +185,13 @@ ours. Add your own from `03-` up, and check `ROLE` if a script should only run
 in some containers.
 
 To add a service, define it in `/etc/s6-overlay/s6-rc.d/<name>/` and add an
-empty `/etc/s6-overlay/user-bundles.d/user/contents.d/<name>`. Don't use the
-old `/etc/s6-overlay/s6-rc.d/user/contents.d/` location: since s6-overlay
-3.2.3.1, that makes the container fail to start on a read-only root.
+empty `/etc/s6-overlay/user-bundles.d/user/contents.d/<name>`. The old
+`/etc/s6-overlay/s6-rc.d/user/contents.d/<name>` still works, with a warning,
+but is deprecated: s6-overlay 3.2.3.1+ can't use it on a read-only root, so on
+each boot `nhsla-s6-profile` makes a copy of `/etc/s6-overlay` in `/run` with
+those entries moved, and s6-overlay reads that (`S6_RUNTIME_PROFILE=nhsla`).
+Having both paths is fine, so images can move over while older base images
+are still in use (s6-overlay before 3.2.3.1 only reads the old path).
 
 ### Scaling
 
