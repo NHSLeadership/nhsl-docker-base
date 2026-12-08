@@ -184,6 +184,11 @@ On boot, s6-overlay (`ENTRYPOINT ["/init"]`) runs the scripts in
 ours. Add your own from `03-` up, and check `ROLE` if a script should only run
 in some containers.
 
+To add a service, define it in `/etc/s6-overlay/s6-rc.d/<name>/` and add an
+empty `/etc/s6-overlay/user-bundles.d/user/contents.d/<name>`. Don't use the
+old `/etc/s6-overlay/s6-rc.d/user/contents.d/` location: since s6-overlay
+3.2.3.1, that makes the container fail to start on a read-only root.
+
 ### Scaling
 
 Scale **horizontally**: add pods (usually with an HPA) rather than workers per

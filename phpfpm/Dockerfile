@@ -8,19 +8,19 @@ ARG DEBIAN_FRONTEND=noninteractive
 # Everything downloaded below is pinned and checked against a sha256. Renovate
 # bumps the versions and, for GitHub release assets, the checksums with them.
 # renovate: datasource=github-releases depName=just-containers/s6-overlay extractVersion=^v(?<version>.*)$
-ARG S6_OVERLAY_VERSION=3.2.3.0
-# renovate: datasource=github-release-attachments depName=just-containers/s6-overlay digestVersion=v3.2.3.0
-ARG S6_OVERLAY_NOARCH_SHA256=b720f9d9340efc8bb07528b9743813c836e4b02f8693d90241f047998b4c53cf
-# renovate: datasource=github-release-attachments depName=just-containers/s6-overlay digestVersion=v3.2.3.0
-ARG S6_OVERLAY_X86_64_SHA256=a93f02882c6ed46b21e7adb5c0add86154f01236c93cd82c7d682722e8840563
-# renovate: datasource=github-release-attachments depName=just-containers/s6-overlay digestVersion=v3.2.3.0
-ARG S6_OVERLAY_AARCH64_SHA256=0952056ff913482163cc30e35b2e944b507ba1025d78f5becbb89367bf344581
+ARG S6_OVERLAY_VERSION=3.2.3.2
+# renovate: datasource=github-release-attachments depName=just-containers/s6-overlay digestVersion=v3.2.3.2
+ARG S6_OVERLAY_NOARCH_SHA256=5379750ed30a84bbd2e2dd74847ba6b5bd29cd0b2e3ea2ec58049b57eb2eda12
+# renovate: datasource=github-release-attachments depName=just-containers/s6-overlay digestVersion=v3.2.3.2
+ARG S6_OVERLAY_X86_64_SHA256=e6befcc96a437a3831386ecfc51808c5d3e939dc5fe3c02ae9284599e8aa2408
+# renovate: datasource=github-release-attachments depName=just-containers/s6-overlay digestVersion=v3.2.3.2
+ARG S6_OVERLAY_AARCH64_SHA256=b17f17a82e7a515c682a91edaf2ffdabb73f891981b6c1fd712115693a2f8b4c
 # renovate: datasource=github-releases depName=aptible/supercronic extractVersion=^v(?<version>.*)$
-ARG SUPERCRONIC_VERSION=0.2.46
-# renovate: datasource=github-release-attachments depName=aptible/supercronic digestVersion=v0.2.46
-ARG SUPERCRONIC_AMD64_SHA256=5adff01c5a797663948e656d2b61d10932369ee437eb5cb54fa872b2960f222b
-# renovate: datasource=github-release-attachments depName=aptible/supercronic digestVersion=v0.2.46
-ARG SUPERCRONIC_ARM64_SHA256=c0576a8eb092e3f79108ed0a2155a25c7766af78456e5a6070e54757ef513bfe
+ARG SUPERCRONIC_VERSION=0.2.52
+# renovate: datasource=github-release-attachments depName=aptible/supercronic digestVersion=v0.2.52
+ARG SUPERCRONIC_AMD64_SHA256=e618162b8c48b42027460defcfebf68349011c99c65e263a9965623a035be48f
+# renovate: datasource=github-release-attachments depName=aptible/supercronic digestVersion=v0.2.52
+ARG SUPERCRONIC_ARM64_SHA256=24b5a952bd025cb4d49f900b9c68e3d7c525e155296b08457cb9bc6514be2a1d
 # renovate: datasource=github-releases depName=composer/composer
 ARG COMPOSER_VERSION=2.11.3
 # renovate: datasource=github-release-attachments depName=composer/composer digestVersion=2.11.3
@@ -166,6 +166,9 @@ RUN set -eux; \
     ln -sf /nhsla/etc/msmtprc /etc/msmtprc; \
     \
     chmod 0755 /etc/cont-init.d/*.sh /etc/s6-overlay/s6-rc.d/*/run; \
+    # s6-overlay 3.2.3.1+ writes into a legacy s6-rc.d/user bundle at boot,
+    # which fails on a read-only root. Services go in user-bundles.d/user.
+    if [ -e /etc/s6-overlay/s6-rc.d/user ]; then echo "ERROR: use /etc/s6-overlay/user-bundles.d/user" >&2; exit 1; fi; \
     date > /image_base_build_date; \
     \
     # Cleanup
