@@ -35,9 +35,7 @@ RUN set -eux; \
         busybox-static \
         ca-certificates \
         curl \
-        git \
         libfcgi-bin \
-        openssh-client \
         procps \
         ssmtp \
         unzip \
