@@ -69,7 +69,11 @@ RUN set -eux; \
     echo "deb [signed-by=/etc/apt/keyrings/sury-php.gpg] https://packages.sury.org/php/ ${VERSION_CODENAME} main" \
         > /etc/apt/sources.list.d/sury-php.list; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ${PHP_PACKAGES}; \
+    # php-fpm depends on "systemd | systemd-tmpfiles". Satisfy it with the
+    # standalone tmpfiles package rather than all of systemd, which a container
+    # never runs.
+    apt-get install -y --no-install-recommends systemd-standalone-tmpfiles ${PHP_PACKAGES}; \
+    if dpkg -s systemd >/dev/null 2>&1; then echo "ERROR: systemd was installed" >&2; exit 1; fi; \
     \
     # Fail the build if PHP did not come from the Sury repository (e.g. a Debian fallback)
     for pkg in php${PHP_VERSION}-cli php${PHP_VERSION}-fpm; do \
