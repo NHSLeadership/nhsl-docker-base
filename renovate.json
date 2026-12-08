@@ -1,25 +1,42 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", ":semanticCommits"],
+  "extends": [
+    "config:recommended",
+    ":semanticCommits",
+    "helpers:pinGitHubActionDigests"
+  ],
   "timezone": "Europe/London",
-  "schedule": ["* 9-16 * * 1-5"],
+  "schedule": [
+    "* 9-16 * * 1-5"
+  ],
   "rangeStrategy": "bump",
   "dependencyDashboard": true,
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
     "enabled": true,
-    "labels": ["security"],
+    "labels": [
+      "security"
+    ],
     "minimumReleaseAge": "0 days",
     "automerge": true,
     "automergeType": "pr",
     "platformAutomerge": true,
-    "schedule": ["at any time"]
+    "schedule": [
+      "at any time"
+    ]
   },
   "packageRules": [
     {
       "description": "Base image patch/digest bumps carry OS security fixes and are the main purpose of this repo",
-      "matchManagers": ["dockerfile", "docker-compose"],
-      "matchUpdateTypes": ["patch", "pin", "digest"],
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "pin",
+        "digest"
+      ],
       "groupName": "docker patch updates",
       "automerge": true,
       "automergeType": "pr",
@@ -27,22 +44,106 @@
       "minimumReleaseAge": "3 days"
     },
     {
-      "matchManagers": ["dockerfile", "docker-compose"],
-      "matchUpdateTypes": ["minor"],
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose"
+      ],
+      "matchUpdateTypes": [
+        "minor"
+      ],
       "groupName": "docker minor updates",
       "automerge": false
     },
     {
-      "matchManagers": ["dockerfile", "docker-compose"],
-      "matchUpdateTypes": ["major"],
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
       "automerge": false,
       "dependencyDashboardApproval": true
     },
     {
-      "matchManagers": ["github-actions"],
-      "matchUpdateTypes": ["patch", "minor", "pin", "digest"],
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor",
+        "pin",
+        "digest"
+      ],
       "groupName": "github actions",
       "automerge": false
+    },
+    {
+      "description": "Bump a download's version and checksums in one PR. If a checksum isn't updated the image build fails, so update it by hand from the release",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "just-containers/s6-overlay"
+      ],
+      "groupName": "s6-overlay"
+    },
+    {
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "aptible/supercronic"
+      ],
+      "groupName": "supercronic"
+    },
+    {
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "composer/composer"
+      ],
+      "groupName": "composer"
+    },
+    {
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "renatomefi/php-fpm-healthcheck"
+      ],
+      "groupName": "php-fpm-healthcheck"
+    },
+    {
+      "description": "php-fpm_exporter and the dependencies we bump in it (scripts/build-php-fpm-exporter.sh)",
+      "matchFileNames": [
+        "scripts/build-php-fpm-exporter.sh"
+      ],
+      "groupName": "php-fpm_exporter"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Versions marked with a '# renovate:' comment (downloads in the PHP-FPM Dockerfile, php-fpm_exporter and its dependencies)",
+      "managerFilePatterns": [
+        "/^phpfpm/Dockerfile$/",
+        "/^scripts/[^/]+\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)( extractVersion=(?<extractVersion>\\S+))?( versioning=(?<versioning>\\S+))?\\s+(?:(?:ARG|ENV) )?[A-Z0-9_]+=(?<currentValue>\\S+)"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "sha256 checksums of GitHub release assets, updated along with the version",
+      "managerFilePatterns": [
+        "/^phpfpm/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>github-release-attachments) depName=(?<depName>\\S+) digestVersion=(?<currentValue>\\S+)\\s+(?:(?:ARG|ENV) )?[A-Z0-9_]+=(?<currentDigest>[a-f0-9]{64})"
+      ]
     }
   ]
 }
