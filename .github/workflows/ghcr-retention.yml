@@ -1,0 +1,50 @@
+name: GHCR retention
+
+# Deletes old image versions from GHCR without breaking any tag: see
+# scripts/ghcr-retention.py for exactly what is kept. Scheduled runs delete;
+# manual runs are a dry run unless you untick it.
+on:
+  schedule:
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only list what would be deleted
+        type: boolean
+        default: true
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  ORG: nhsleadership
+
+jobs:
+  retention:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [nhsl-ubuntu-phpv2, nhsl-caddy]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Delete old versions of ${{ matrix.package }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE: ${{ matrix.package }}
+          DELETE: ${{ github.event_name == 'schedule' || inputs.dry_run == false }}
+        run: |
+          set -o pipefail
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          ./scripts/ghcr-retention.py --org "$ORG" --package "$PACKAGE" \
+            --keep-days 90 --keep-min 10 --grace-days 14 \
+            $([ "$DELETE" = true ] && echo --delete) | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
