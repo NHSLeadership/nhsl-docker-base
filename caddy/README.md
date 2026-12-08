@@ -27,6 +27,7 @@ own if it needs to.
 ```
 ghcr.io/nhsleadership/nhsl-caddy:2.11.9   # upstream Caddy version, rebuilt weekly. Pin this one.
 ghcr.io/nhsleadership/nhsl-caddy:master   # latest build from master
+ghcr.io/nhsleadership/nhsl-caddy:2.11.9-20261208   # one build, never moves (kept 90 days)
 ```
 
 ## How the config fits together
