@@ -22,9 +22,9 @@ ARG SUPERCRONIC_AMD64_SHA256=e618162b8c48b42027460defcfebf68349011c99c65e263a996
 # renovate: datasource=github-release-attachments depName=aptible/supercronic digestVersion=v0.2.52
 ARG SUPERCRONIC_ARM64_SHA256=24b5a952bd025cb4d49f900b9c68e3d7c525e155296b08457cb9bc6514be2a1d
 # renovate: datasource=github-releases depName=composer/composer
-ARG COMPOSER_VERSION=2.11.3
-# renovate: datasource=github-release-attachments depName=composer/composer digestVersion=2.11.3
-ARG COMPOSER_SHA256=04f8b003da4e3a2459056591fbfebd02b4dc3e5adeb158616b90cf55a65113ec
+ARG COMPOSER_VERSION=2.11.4
+# renovate: datasource=github-release-attachments depName=composer/composer digestVersion=2.11.4
+ARG COMPOSER_SHA256=564e8ef1c09f08d3e3244b652e61379ee5153a8ea014debce0490ac9f81ec8de
 # A raw file from the repository, so Renovate can't update its checksum: a
 # version bump fails the build until PHP_FPM_HEALTHCHECK_SHA256 is updated too.
 # renovate: datasource=github-tags depName=renatomefi/php-fpm-healthcheck
