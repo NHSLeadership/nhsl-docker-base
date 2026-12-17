@@ -16,7 +16,7 @@ EXPORTER_VERSION=v2.3.6
 # renovate: datasource=go depName=github.com/sirupsen/logrus
 LOGRUS_VERSION=v1.10.2
 # renovate: datasource=go depName=golang.org/x/text
-X_TEXT_VERSION=v0.44.0
+X_TEXT_VERSION=v0.45.0
 
 out=${1:?usage: $0 OUT_DIR ARCH...}; shift
 [[ $# -gt 0 ]] || { echo "usage: $0 OUT_DIR ARCH..." >&2; exit 2; }
