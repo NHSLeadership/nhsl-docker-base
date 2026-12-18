@@ -8,6 +8,7 @@ on:
     paths:
       - phpfpm/**
       - scripts/build-php-fpm-exporter.sh
+      - scripts/build-supercronic.sh
       - tests/php/**
       - tests/app/**
       - .github/workflows/build-php.yml
@@ -46,6 +47,10 @@ jobs:
 
       - name: Build php-fpm exporter (amd64 + arm64)
         run: ./scripts/build-php-fpm-exporter.sh artifacts amd64 arm64
+
+      # Upstream's release binaries lag behind Go standard library fixes
+      - name: Build supercronic (amd64 + arm64)
+        run: ./scripts/build-supercronic.sh artifacts amd64 arm64
 
       - name: Upload php-fpm exporter
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -87,8 +92,10 @@ jobs:
           name: php-fpm_exporter
           path: artifacts
 
-      - name: Copy exporter artifact for ${{ matrix.arch }}
-        run: install -D -m 0755 artifacts/php-fpm_exporter-${{ matrix.arch }} phpfpm/rootfs/usr/local/bin/php-fpm_exporter
+      - name: Copy exporter and supercronic artifacts for ${{ matrix.arch }}
+        run: |
+          install -D -m 0755 artifacts/php-fpm_exporter-${{ matrix.arch }} phpfpm/rootfs/usr/local/bin/php-fpm_exporter
+          install -D -m 0755 artifacts/supercronic-${{ matrix.arch }} phpfpm/rootfs/usr/local/bin/supercronic
 
       - name: Get PHP modules list
         run: |
@@ -152,8 +159,10 @@ jobs:
           name: php-fpm_exporter
           path: artifacts
 
-      - name: Copy exporter artifact for ${{ matrix.arch }}
-        run: install -D -m 0755 artifacts/php-fpm_exporter-${{ matrix.arch }} phpfpm/rootfs/usr/local/bin/php-fpm_exporter
+      - name: Copy exporter and supercronic artifacts for ${{ matrix.arch }}
+        run: |
+          install -D -m 0755 artifacts/php-fpm_exporter-${{ matrix.arch }} phpfpm/rootfs/usr/local/bin/php-fpm_exporter
+          install -D -m 0755 artifacts/supercronic-${{ matrix.arch }} phpfpm/rootfs/usr/local/bin/supercronic
 
       - name: Get PHP modules list
         run: |

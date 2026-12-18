@@ -15,12 +15,6 @@ ARG S6_OVERLAY_NOARCH_SHA256=5379750ed30a84bbd2e2dd74847ba6b5bd29cd0b2e3ea2ec580
 ARG S6_OVERLAY_X86_64_SHA256=e6befcc96a437a3831386ecfc51808c5d3e939dc5fe3c02ae9284599e8aa2408
 # renovate: datasource=github-release-attachments depName=just-containers/s6-overlay digestVersion=v3.2.3.2
 ARG S6_OVERLAY_AARCH64_SHA256=b17f17a82e7a515c682a91edaf2ffdabb73f891981b6c1fd712115693a2f8b4c
-# renovate: datasource=github-releases depName=aptible/supercronic extractVersion=^v(?<version>.*)$
-ARG SUPERCRONIC_VERSION=0.2.52
-# renovate: datasource=github-release-attachments depName=aptible/supercronic digestVersion=v0.2.52
-ARG SUPERCRONIC_AMD64_SHA256=e618162b8c48b42027460defcfebf68349011c99c65e263a9965623a035be48f
-# renovate: datasource=github-release-attachments depName=aptible/supercronic digestVersion=v0.2.52
-ARG SUPERCRONIC_ARM64_SHA256=24b5a952bd025cb4d49f900b9c68e3d7c525e155296b08457cb9bc6514be2a1d
 # renovate: datasource=github-releases depName=composer/composer
 ARG COMPOSER_VERSION=2.11.3
 # renovate: datasource=github-release-attachments depName=composer/composer digestVersion=2.11.3
@@ -79,8 +73,8 @@ RUN set -eux; \
     # Resolve target architecture
     DPKG_ARCH="$(dpkg --print-architecture)"; \
     case "$DPKG_ARCH" in \
-        amd64) S6_ARCH="x86_64";  S6_ARCH_SHA256="${S6_OVERLAY_X86_64_SHA256}";  SUPERCRONIC_SHA256="${SUPERCRONIC_AMD64_SHA256}" ;; \
-        arm64) S6_ARCH="aarch64"; S6_ARCH_SHA256="${S6_OVERLAY_AARCH64_SHA256}"; SUPERCRONIC_SHA256="${SUPERCRONIC_ARM64_SHA256}" ;; \
+        amd64) S6_ARCH="x86_64";  S6_ARCH_SHA256="${S6_OVERLAY_X86_64_SHA256}" ;; \
+        arm64) S6_ARCH="aarch64"; S6_ARCH_SHA256="${S6_OVERLAY_AARCH64_SHA256}" ;; \
         *) echo "Unsupported architecture: $DPKG_ARCH" >&2; exit 1 ;; \
     esac; \
     \
@@ -124,12 +118,9 @@ RUN set -eux; \
     download "https://github.com/composer/composer/releases/download/${COMPOSER_VERSION}/composer.phar" \
         "$COMPOSER_SHA256" /usr/local/bin/composer; \
     \
-    # Supercronic
-    SUPERCRONIC="supercronic-linux-${DPKG_ARCH}"; \
-    download "https://github.com/aptible/supercronic/releases/download/v${SUPERCRONIC_VERSION}/${SUPERCRONIC}" \
-        "$SUPERCRONIC_SHA256" "/usr/local/bin/${SUPERCRONIC}"; \
-    ln -s "/usr/local/bin/${SUPERCRONIC}" /usr/local/bin/supercronic; \
-    \
+    # supercronic and php-fpm_exporter are built from source with the latest Go
+    # (scripts/build-*.sh) and copied into rootfs before docker build.
+    test -f /usr/local/bin/supercronic || { echo "ERROR: build supercronic first (make build-php*)" >&2; exit 1; }; \
     chmod 0755 /usr/local/bin/* /usr/local/sbin/*; \
     COMPOSER_ALLOW_SUPERUSER=1 composer --version; \
     supercronic -version; \
